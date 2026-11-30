@@ -367,6 +367,61 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
     }
   }
 
+  // ---- Tap to focus ----
+  // Tap on the camera preview = focus and set exposure on that spot.
+  // A small ring shows where you tapped for a moment.
+  final ValueNotifier<Offset?> _focusRing = ValueNotifier<Offset?>(null);
+
+  Widget _tapToFocus(Widget preview) {
+    return LayoutBuilder(builder: (context, box) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (d) async {
+          final c = _cameraController;
+          if (c == null || !c.value.isInitialized) return;
+          // Position as 0..1 across the preview (what setFocusPoint expects).
+          final point = Offset(
+            (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0),
+            (d.localPosition.dy / box.maxHeight).clamp(0.0, 1.0),
+          );
+          _focusRing.value = d.localPosition;
+          try {
+            await c.setFocusMode(FocusMode.auto);
+            await c.setFocusPoint(point);
+            await c.setExposurePoint(point);
+          } catch (_) {}
+          await Future.delayed(const Duration(milliseconds: 900));
+          if (mounted) _focusRing.value = null;
+        },
+        child: Stack(
+          children: [
+            preview,
+            ValueListenableBuilder<Offset?>(
+              valueListenable: _focusRing,
+              builder: (context, pos, _) {
+                if (pos == null) return const SizedBox.shrink();
+                return Positioned(
+                  left: pos.dx - 30,
+                  top: pos.dy - 30,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.yellow, width: 2),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
   @override
   void dispose() {
     ScanLog.save();
@@ -1018,7 +1073,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                     if (_capturedImageBytes == null)
                       Positioned.fill(
                         child: _isCameraInitialized && _cameraController != null
-                            ? CameraPreview(_cameraController!)
+                            ? _tapToFocus(CameraPreview(_cameraController!))
                             : const Center(
                                 child: CircularProgressIndicator(
                                     color: Color(0xFFDC143C))),
@@ -1890,6 +1945,61 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
     }
   }
 
+  // ---- Tap to focus ----
+  // Tap on the camera preview = focus and set exposure on that spot.
+  // A small ring shows where you tapped for a moment.
+  final ValueNotifier<Offset?> _focusRing = ValueNotifier<Offset?>(null);
+
+  Widget _tapToFocus(Widget preview) {
+    return LayoutBuilder(builder: (context, box) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (d) async {
+          final c = _cameraController;
+          if (c == null || !c.value.isInitialized) return;
+          // Position as 0..1 across the preview (what setFocusPoint expects).
+          final point = Offset(
+            (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0),
+            (d.localPosition.dy / box.maxHeight).clamp(0.0, 1.0),
+          );
+          _focusRing.value = d.localPosition;
+          try {
+            await c.setFocusMode(FocusMode.auto);
+            await c.setFocusPoint(point);
+            await c.setExposurePoint(point);
+          } catch (_) {}
+          await Future.delayed(const Duration(milliseconds: 900));
+          if (mounted) _focusRing.value = null;
+        },
+        child: Stack(
+          children: [
+            preview,
+            ValueListenableBuilder<Offset?>(
+              valueListenable: _focusRing,
+              builder: (context, pos, _) {
+                if (pos == null) return const SizedBox.shrink();
+                return Positioned(
+                  left: pos.dx - 30,
+                  top: pos.dy - 30,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.yellow, width: 2),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
   @override
   void dispose() {
     ScanLog.save();
@@ -2560,7 +2670,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                     if (_capturedImageBytes == null)
                       Positioned.fill(
                         child: _isCameraInitialized && _cameraController != null
-                            ? CameraPreview(_cameraController!)
+                            ? _tapToFocus(CameraPreview(_cameraController!))
                             : const Center(
                                 child: CircularProgressIndicator(
                                     color: Color(0xFFDC143C))),
