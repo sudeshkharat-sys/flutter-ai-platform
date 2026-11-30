@@ -71,6 +71,9 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
   final MobileScannerController _scannerController = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
+    // Our labels are DataMatrix only. Looking for just this one type
+    // (instead of every barcode type) makes each frame faster to read.
+    formats: [BarcodeFormat.dataMatrix],
   );
 
   @override
