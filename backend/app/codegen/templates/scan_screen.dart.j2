@@ -572,13 +572,19 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
     // e.g. "HR200L5GAA 416/11/260121:11:45" or "HR200L5GAA1017/11/260122:08:53".
     // The model code is the longest known model the scan starts with; the
     // rest is the traceability. A QR starting with no known model is rejected.
-    final String? rmModel = _radiatorModelPrefix(raw);
+    //
+    // DataMatrix radiator label: "064:0304ABH00881N :DHO45B :291126: C:0091".
+    // The model no is the first word (up to the first space, with a ':' inside)
+    // and the VIN is the WHOLE scanned string.
+    final RegExpMatch? dmMatch =
+        RegExp(r'^([A-Za-z0-9]+:[A-Za-z0-9]+)\s').firstMatch(raw);
+    final String? rmModel = dmMatch != null ? dmMatch.group(1) : _radiatorModelPrefix(raw);
     final int spaceIdx = rmModel == null ? -1 : 0;
     String partNo;
     String engineSerial;
     if (rmModel != null) {
       partNo = rmModel;
-      engineSerial = raw.substring(rmModel.length).trim();
+      engineSerial = dmMatch != null ? raw : raw.substring(rmModel.length).trim();
 {% else %}
     final int spaceIdx = raw.indexOf(' ');
     String partNo;
@@ -661,13 +667,19 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
     // e.g. "HR200L5GAA 416/11/260121:11:45" or "HR200L5GAA1017/11/260122:08:53".
     // The model code is the longest known model the scan starts with; the
     // rest is the traceability. A QR starting with no known model is rejected.
-    final String? rmModel = _radiatorModelPrefix(raw);
+    //
+    // DataMatrix radiator label: "064:0304ABH00881N :DHO45B :291126: C:0091".
+    // The model no is the first word (up to the first space, with a ':' inside)
+    // and the VIN is the WHOLE scanned string.
+    final RegExpMatch? dmMatch =
+        RegExp(r'^([A-Za-z0-9]+:[A-Za-z0-9]+)\s').firstMatch(raw);
+    final String? rmModel = dmMatch != null ? dmMatch.group(1) : _radiatorModelPrefix(raw);
     final int spaceIdx = rmModel == null ? -1 : 0;
     String partNo;
     String engineSerial;
     if (rmModel != null) {
       partNo = rmModel;
-      engineSerial = raw.substring(rmModel.length).trim();
+      engineSerial = dmMatch != null ? raw : raw.substring(rmModel.length).trim();
 {% else %}
     final int spaceIdx = raw.indexOf(' ');
     String partNo;
