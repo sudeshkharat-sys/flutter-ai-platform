@@ -2698,7 +2698,8 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     # dark line on the left of each group (All / Shift A / B / C), so the groups are easy to tell apart
     bar = "border-left:3px solid #333;"
     def with_bar(style):
-        return style.replace('style="', 'style="' + bar, 1)
+        # added at the END so it wins over the grey 'border:1px solid #ccc' before it
+        return style[:-1] + bar + '"'
     head_g, sub_g, nok_head_g = with_bar(head), with_bar(sub), with_bar(nok_head)
     cell_g, nok_cell_g = with_bar(cell), with_bar(nok_cell)
 
