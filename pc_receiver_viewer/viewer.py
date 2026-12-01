@@ -2720,8 +2720,8 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     html.append("</table>")
     note = ("The attached Excel starts with a Summary tab (this table with pie charts), then one tab per app "
             "with the NOT OK VINs of that day and all their tasks. Shift C is counted with the day before it.")
-    plain += ["", note, "Automatic mail from the Digital Eye Viewer."]
-    html += [f"<p>{note}</p>", '<p style="color:#888;">Automatic mail from the Digital Eye Viewer.</p>']
+    plain += ["", note, "Automatic mail from Digital Eye Inspection."]
+    html += [f"<p>{note}</p>", '<p style="color:#888;">Automatic mail from Digital Eye Inspection.</p>']
     return "\n".join(plain), "".join(html)
 
 
