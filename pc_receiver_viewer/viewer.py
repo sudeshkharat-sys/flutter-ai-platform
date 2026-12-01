@@ -1642,7 +1642,7 @@ VIEWER_HTML = """<!doctype html>
     </div>
     <div class="gear-section">
       <b>Daily Summary Report</b>
-      <span class="muted" style="font-size:12px;">Summary tab (All / Shift A / B / C: Total, OK, NOK per app) with pie charts, then one tab per app with its NOK VINs. Shift C counts with the day before.</span>
+      <span class="muted" style="font-size:12px;">Summary tab (All / Shift A / B / C: Total, OK, NOT OK per app) with pie charts, then one tab per app with its NOK VINs. Shift C counts with the day before.</span>
       <label>Day <input type="date" id="gDay"></label>
       <button class="btn-back" onclick="gearDailyReport()">&#128202; Download Daily Summary</button>
     </div>
@@ -2670,7 +2670,7 @@ def _all_apps_stats(per_app: list[dict]) -> dict:
 
 def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     """Plain-text and HTML mail body: ONE table, same layout as the Excel Summary
-    tab. Columns: All, Shift A, Shift B, Shift C, each with Total / OK / NOK.
+    tab. Columns: All, Shift A, Shift B, Shift C, each with Total / OK / NOT OK.
     Two rows per app (Results, VINs), plus an ALL APPS total at the end."""
     apps = list(per_app)
     if len(per_app) > 1:
@@ -2687,32 +2687,38 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
 
     plain = [f"Digital Eye daily report for {day}", "",
              "App".ljust(24) + "Measure".ljust(9)
-             + "".join(g.ljust(18) for g in ("All", "Shift A", "Shift B", "Shift C")),
-             " " * 33 + "".join("Total OK    NOK   %     " for _ in range(4))]
+             + "".join(g.ljust(28) for g in ("All", "Shift A", "Shift B", "Shift C")),
+             " " * 33 + "".join(h.ljust(7) for _ in range(4) for h in ("Total", "OK", "NOT OK", "%"))]
     cell = 'style="border:1px solid #ccc;padding:4px 10px;text-align:center;"'
     left = 'style="border:1px solid #ccc;padding:4px 10px;text-align:left;font-weight:bold;"'
     head = 'style="border:1px solid #ccc;padding:4px 10px;background:#C8102E;color:#fff;text-align:center;"'
     sub = 'style="border:1px solid #ccc;padding:4px 10px;background:#eee;font-weight:bold;text-align:center;"'
     nok_head = 'style="border:1px solid #ccc;padding:4px 10px;background:#F8D7DA;font-weight:bold;text-align:center;"'
     nok_cell = 'style="border:1px solid #ccc;padding:4px 10px;text-align:center;background:#F8D7DA;"'
+    # dark line on the left of each group (All / Shift A / B / C), so the groups are easy to tell apart
+    bar = "border-left:3px solid #333;"
+    def with_bar(style):
+        return style.replace('style="', 'style="' + bar, 1)
+    head_g, sub_g, nok_head_g = with_bar(head), with_bar(sub), with_bar(nok_head)
+    cell_g, nok_cell_g = with_bar(cell), with_bar(nok_cell)
 
     html = [f"<p>Digital Eye daily report for <b>{day}</b></p>",
             '<table style="border-collapse:collapse;font-family:Arial;font-size:13px;">',
             f'<tr><th {head} rowspan="2">App</th><th {head} rowspan="2">Measure</th>'
-            + "".join(f'<th {head} colspan="4">{g}</th>' for g in ("All", "Shift A", "Shift B", "Shift C"))
-            + "</tr><tr>" + f"<th {sub}>Total</th><th {sub}>OK</th><th {nok_head}>NOK</th><th {sub}>%</th>" * 4 + "</tr>"]
+            + "".join(f'<th {head_g} colspan="4">{g}</th>' for g in ("All", "Shift A", "Shift B", "Shift C"))
+            + "</tr><tr>" + f"<th {sub_g}>Total</th><th {sub}>OK</th><th {nok_head}>NOT OK</th><th {sub}>%</th>" * 4 + "</tr>"]
     for st in apps:
         for i, (measure, total, by_shift) in enumerate((("Results", st["results"], st["resultsByShift"]),
                                                         ("VINs", st["vins"], st["vinsByShift"]))):
             values = row_values(total, by_shift)
             name = st["app"] if i == 0 else ""
             html.append(f'<tr><td {left}>{name}</td><td {cell}>{measure}</td>'
-                        + "".join(f"<td {nok_cell if k % 4 == 2 else cell}>{v}</td>"
+                        + "".join(f"<td {(nok_cell if k % 4 == 2 else cell_g if k % 4 == 0 else cell)}>{v}</td>"
                                   for k, v in enumerate(values)) + "</tr>")
-            plain.append(name.ljust(24) + measure.ljust(9) + "".join(str(v).ljust(6) for v in values))
+            plain.append(name.ljust(24) + measure.ljust(9) + "".join(str(v).ljust(7) for v in values))
     html.append("</table>")
     note = ("The attached Excel starts with a Summary tab (this table with pie charts), then one tab per app "
-            "with the NOK VINs of that day and all their tasks. Shift C is counted with the day before it.")
+            "with the NOT OK VINs of that day and all their tasks. Shift C is counted with the day before it.")
     plain += ["", note, "Automatic mail from the Digital Eye Viewer."]
     html += [f"<p>{note}</p>", '<p style="color:#888;">Automatic mail from the Digital Eye Viewer.</p>']
     return "\n".join(plain), "".join(html)
@@ -2795,9 +2801,9 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
     ws = wb.create_sheet("Summary")
     ws.append(["Daily summary"])
     style_row(ws, 1, N_COLS, font=Font(bold=True, size=14))
-    # header row 1: group names (merged over 4 columns), row 2: Total / OK / NOK / %
+    # header row 1: group names (merged over 4 columns), row 2: Total / OK / NOT OK / %
     ws.append(["App", "Measure", "All", "", "", "", "Shift A", "", "", "", "Shift B", "", "", "", "Shift C", "", "", ""])
-    ws.append(["", ""] + ["Total", "OK", "NOK", "%"] * 4)
+    ws.append(["", ""] + ["Total", "OK", "NOT OK", "%"] * 4)
     for col in (1, 2):
         ws.merge_cells(start_row=2, start_column=col, end_row=3, end_column=col)
     for start in (3, 7, 11, 15):
@@ -2820,6 +2826,14 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
                 ws.cell(row=ws.max_row, column=col).number_format = "0.0%"
             ws.cell(row=ws.max_row, column=1).alignment = Alignment(horizontal="left")
             ws.cell(row=ws.max_row, column=1).font = Font(bold=True)
+    # Dark line between the groups (All | Shift A | Shift B | Shift C), top to bottom
+    from openpyxl.styles import Border, Side
+    dark = Side(style="medium", color="000000")
+    last_row = ws.max_row
+    for r in range(2, last_row + 1):
+        for col in (3, 7, 11, 15):
+            ws.cell(row=r, column=col).border = Border(left=dark)
+        ws.cell(row=r, column=N_COLS).border = Border(right=dark)
     if not per_app:
         ws.append(["No visible apps found."])
     ws.column_dimensions["A"].width = 28
