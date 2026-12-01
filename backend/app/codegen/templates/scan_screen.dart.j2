@@ -71,11 +71,8 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
   final MobileScannerController _scannerController = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
-{% if is_radiator %}
-    // Radiator labels are DataMatrix only. Looking for just this one type
-    // (instead of every barcode type) makes each frame faster to read.
-    formats: [BarcodeFormat.dataMatrix],
-{% endif %}
+    // Radiator labels come in more than one barcode type (QR and DataMatrix),
+    // so no 'formats' limit is set: every type is read.
   );
 
   @override
@@ -622,7 +619,7 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
       setState(() => _isProcessing = true);
 {% else %}
       setState(() => _isProcessing = true);
-      _showErrorDialog('Invalid {{ 'radiator' if is_radiator else 'engine' }} barcode. Expected format: {{ 'MODEL SERIAL DD/MM/YY SHIFT HH:MM:SS' if is_radiator else 'PART_NO SERIAL_NO' }}{% if is_radiator %}\nScanned: "$raw" (${_scanData.length} saved model codes){% endif %}');
+      _showErrorDialog('Invalid {{ 'radiator' if is_radiator else 'engine' }} barcode. Expected format: {{ 'MODEL SERIAL DD/MM/YY SHIFT HH:MM:SS, or MODEL_NO:CODE :XXXXX :DDMMYY: C:NNNN (DataMatrix)' if is_radiator else 'PART_NO SERIAL_NO' }}{% if is_radiator %}\nScanned: "$raw" (${_scanData.length} saved model codes){% endif %}');
       return;
 {% endif %}
     }
@@ -713,7 +710,7 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
       setState(() => _isProcessing = true);
 {% else %}
       setState(() => _isProcessing = true);
-      _showErrorDialog('Invalid {{ 'radiator' if is_radiator else 'engine' }} barcode. Expected format: {{ 'MODEL SERIAL DD/MM/YY SHIFT HH:MM:SS' if is_radiator else 'PART_NO SERIAL_NO' }}{% if is_radiator %}\nScanned: "$raw" (${_scanData.length} saved model codes){% endif %}');
+      _showErrorDialog('Invalid {{ 'radiator' if is_radiator else 'engine' }} barcode. Expected format: {{ 'MODEL SERIAL DD/MM/YY SHIFT HH:MM:SS, or MODEL_NO:CODE :XXXXX :DDMMYY: C:NNNN (DataMatrix)' if is_radiator else 'PART_NO SERIAL_NO' }}{% if is_radiator %}\nScanned: "$raw" (${_scanData.length} saved model codes){% endif %}');
       return;
 {% endif %}
     }
