@@ -139,6 +139,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   // Live inspection waits for a tap ('TAP TO START') so the operator can
   // hold the camera on the part first; set again for every new task.
   bool _startPending = true;
+  bool _tapToStart = true; // Settings > video tap to start
   int _holdCount = 0;
   // Capture on the FIRST tick that sees every required class, not after
   // holding steady across several ticks -- an assembly line needs the
@@ -395,6 +396,14 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   void initState() {
     super.initState();
     CameraPrefs.getShowConfidence().then((v) { if (mounted) setState(() => _showConf = v); });
+    CameraPrefs.getTapToStart().then((v) {
+      _tapToStart = v;
+      // Tap to start is off: the first task must not wait for a tap either.
+      if (!v && _startPending && mounted) {
+        setState(() => _startPending = false);
+        if (_isModelLoaded && _isCameraInitialized) _startSimScan();
+      }
+    });
     _currentIndex = widget.initialIndex;
     CameraPrefs.getLiveTimeoutSeconds().then((sec) { if (mounted) _watchTimeout = Duration(seconds: sec); });
     WidgetsBinding.instance.addObserver(this);
@@ -924,6 +933,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       await controller.initialize();
       // Continuous autofocus + auto exposure, explicitly (not left to the platform default).
       try { await controller.setFocusMode(FocusMode.auto); } catch (_) {}
+      await CameraPrefs.focusOnRedBox(controller);
       try { await controller.setExposureMode(ExposureMode.auto); } catch (_) {}
       // "Always on" torch (double-tap on the torch button, shared with the VIN scan):
       // every camera that starts while it is active lights the torch by itself.
@@ -1980,7 +1990,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     _addLog("Moving to Task ${nextIdx + 1}");
     setState(() {
       _currentIndex = nextIdx;
-      _startPending = true;
+      _startPending = _tapToStart;
       _capturedImageBytes = null;
       _bestResult = null;
       _mandatoryClassResults = {};
@@ -3175,6 +3185,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   // Live inspection waits for a tap ('TAP TO START') so the operator can
   // hold the camera on the part first; set again for every new task.
   bool _startPending = true;
+  bool _tapToStart = true; // Settings > video tap to start
   int _holdCount = 0;
   // Capture on the FIRST tick that sees every required class, not after
   // holding steady across several ticks -- an assembly line needs the
@@ -3373,6 +3384,14 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   void initState() {
     super.initState();
     CameraPrefs.getShowConfidence().then((v) { if (mounted) setState(() => _showConf = v); });
+    CameraPrefs.getTapToStart().then((v) {
+      _tapToStart = v;
+      // Tap to start is off: the first task must not wait for a tap either.
+      if (!v && _startPending && mounted) {
+        setState(() => _startPending = false);
+        if (_isModelLoaded && _isCameraInitialized) _startSimScan();
+      }
+    });
     _currentIndex = widget.initialIndex;
     CameraPrefs.getLiveTimeoutSeconds().then((sec) { if (mounted) _watchTimeout = Duration(seconds: sec); });
     WidgetsBinding.instance.addObserver(this);
@@ -3760,6 +3779,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       await controller.initialize();
       // Continuous autofocus + auto exposure, explicitly (not left to the platform default).
       try { await controller.setFocusMode(FocusMode.auto); } catch (_) {}
+      await CameraPrefs.focusOnRedBox(controller);
       try { await controller.setExposureMode(ExposureMode.auto); } catch (_) {}
       // "Always on" torch (double-tap on the torch button, shared with the VIN scan):
       // every camera that starts while it is active lights the torch by itself.
@@ -4740,7 +4760,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     _addLog("Moving to Task ${nextIdx + 1}");
     setState(() {
       _currentIndex = nextIdx;
-      _startPending = true;
+      _startPending = _tapToStart;
       _capturedImageBytes = null;
       _bestResult = null;
       _detectedNonTargetClasses = [];
