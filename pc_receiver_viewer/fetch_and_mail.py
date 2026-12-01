@@ -14,6 +14,8 @@ Usage:
     python fetch_and_mail.py --setup     (step 2: viewer address + password, then mail settings)
     python fetch_and_mail.py             (YESTERDAY -> mail; best for the 8 AM run)
     python fetch_and_mail.py --today     (today so far -> mail)
+    python fetch_and_mail.py --setup-outlook   (send through the Outlook on this PC: no SMTP login; asks recipients only)
+    python fetch_and_mail.py 2026-11-30 --outlook-show   (opens the finished mail in Outlook, sends nothing)
     python fetch_and_mail.py 2026-11-24  (any date, e.g. for testing)
     add --dry-run to any of them: shows the mail, saves the Excel and a .eml mail preview, sends nothing
 
@@ -99,7 +101,46 @@ def build_day_message(settings, day):
     return msg, excel
 
 
+def send_via_outlook(msg, excel, day, settings, show_only=False):
+    """Sends (or just opens, with show_only) the mail through the Outlook app installed on this PC.
+    No SMTP login is needed: Outlook uses the account it is already signed in with."""
+    try:
+        import win32com.client
+    except ImportError:
+        raise RuntimeError("Sending through Outlook needs pywin32. Run:  pip install pywin32")
+    recipients = settings.get("recipients") or []
+    if not recipients:
+        raise ValueError("No recipients saved. Run:  python fetch_and_mail.py --setup-outlook")
+    import tempfile
+    html = msg.get_body(preferencelist=("html",)).get_content()
+    xlsx_path = save_excel(mailer.Path(tempfile.gettempdir()), day, excel)
+    outlook = win32com.client.Dispatch("Outlook.Application")
+    mail = outlook.CreateItem(0)                      # 0 = a new mail
+    mail.To = "; ".join(recipients)
+    mail.Subject = msg["Subject"]
+    mail.HTMLBody = html
+    mail.Attachments.Add(str(xlsx_path))
+    if show_only:
+        mail.Display()                                # opens the mail window, nothing is sent
+    else:
+        mail.Send()
+    return recipients
+
+
 def main():
+    if "--setup-outlook" in sys.argv:
+        old = mailer.load_settings()
+        if not old.get("viewerUrl"):
+            print("Not set up yet. Run first:  python fetch_and_mail.py --setup-viewer")
+            sys.exit(1)
+        rec = mailer.ask("Recipients (separate with commas)", ", ".join(old.get("recipients", [])))
+        old["recipients"] = [r.strip() for r in rec.replace(";", ",").split(",") if r.strip()]
+        old["sendVia"] = "outlook"
+        mailer.SETTINGS_FILE.write_text(json.dumps(old, indent=2))
+        print("Saved. The mail will be sent through Outlook on this PC.")
+        print("Look first:  python fetch_and_mail.py 2026-11-30 --outlook-show   (opens the mail, sends nothing)")
+        print("Send:        python fetch_and_mail.py 2026-11-30")
+        return
     if "--setup-viewer" in sys.argv:
         ask_setup(with_mail=False)
         return
@@ -112,7 +153,8 @@ def main():
     if not settings.get("viewerUrl"):
         print("Not set up yet. Run:  python fetch_and_mail.py --setup-viewer")
         sys.exit(1)
-    if not dry and not settings.get("host"):
+    use_outlook = "--outlook" in sys.argv or "--outlook-show" in sys.argv or settings.get("sendVia") == "outlook"
+    if not dry and not use_outlook and not settings.get("host"):
         print("Mail is not set up yet. Run:  python fetch_and_mail.py --setup")
         sys.exit(1)
 
@@ -142,6 +184,13 @@ def main():
             eml_path = folder / f"DigitalEye_Daily_{day}.eml"
             eml_path.write_bytes(bytes(msg))
             print(f"Mail preview saved: {eml_path}  (double-click to open it in Outlook)")
+            return
+        if use_outlook:
+            sent_to = send_via_outlook(msg, excel, day, settings, show_only="--outlook-show" in sys.argv)
+            if "--outlook-show" in sys.argv:
+                print("The mail is open in Outlook. Nothing was sent. Close the window to finish.")
+            else:
+                print(f"Sent through Outlook to: {', '.join(sent_to)}")
             return
         mailer.send(settings, msg)
     except Exception as e:

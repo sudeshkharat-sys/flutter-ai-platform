@@ -232,3 +232,14 @@ the folder holding the scripts. Settings (including the passwords) are in
 The viewer serves this through `/api/daily-summary?day=YYYY-MM-DD` and
 `/download/daily-excel?day=YYYY-MM-DD`. If the viewer's own PC can send mail,
 `python viewer.py --set-mail` makes the viewer send the same mail itself at 08:00.
+
+**No SMTP login (Outlook on the PC):** if the company blocks SMTP login, send through the Outlook app
+installed and signed in on the PC that runs `fetch_and_mail.py`:
+
+```bash
+pip install pywin32
+python fetch_and_mail.py --setup-outlook              # recipients only
+python fetch_and_mail.py 2026-11-30 --outlook-show    # opens the finished mail in Outlook, sends nothing
+python fetch_and_mail.py 2026-11-30                   # sends it through Outlook
+```
+For the 08:00 task in Task Scheduler choose "Run only when user is logged on" (Outlook needs the user's session).
