@@ -91,7 +91,7 @@ def build_day_message(settings, day):
     excel = opener.open(base + "/download/daily-excel" + query, timeout=600).read()
 
     msg = EmailMessage()
-    msg["Subject"] = f"Digital Eye Daily Report - {day}"
+    msg["Subject"] = f"Digital Eye Inspection Report - {day}"
     msg["From"] = settings.get("sender", "")
     msg["To"] = ", ".join(settings.get("recipients", []))
     msg.set_content(summary["plain"])

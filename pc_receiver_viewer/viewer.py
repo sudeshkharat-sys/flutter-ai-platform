@@ -2685,7 +2685,7 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
             values += nums(by_shift.get(sh, _blank_count()))
         return values
 
-    plain = [f"Digital Eye daily report for {day}", "",
+    plain = [f"Digital Eye Inspection Report for {day}", "",
              "App".ljust(24) + "Measure".ljust(9)
              + "".join(g.ljust(28) for g in ("All", "Shift A", "Shift B", "Shift C")),
              " " * 33 + "".join(h.ljust(7) for _ in range(4) for h in ("Total", "OK", "NOT OK", "%"))]
@@ -2703,7 +2703,7 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     head_g, sub_g, nok_head_g = with_bar(head), with_bar(sub), with_bar(nok_head)
     cell_g, nok_cell_g = with_bar(cell), with_bar(nok_cell)
 
-    html = [f"<p>Digital Eye daily report for <b>{day}</b></p>",
+    html = [f"<p>Digital Eye Inspection Report for <b>{day}</b></p>",
             '<table style="border-collapse:collapse;font-family:Arial;font-size:13px;">',
             f'<tr><th {head} rowspan="2">App</th><th {head} rowspan="2">Measure</th>'
             + "".join(f'<th {head_g} colspan="4">{g}</th>' for g in ("All", "Shift A", "Shift B", "Shift C"))
@@ -2970,7 +2970,7 @@ def _send_daily_report(day: str):
 
     pkg = _daily_package(day)
     msg = EmailMessage()
-    msg["Subject"] = f"Digital Eye Daily Report - {day}"
+    msg["Subject"] = f"Digital Eye Inspection Report - {day}"
     msg["From"] = sender
     msg["To"] = ", ".join(recipients)
     msg.set_content(pkg["plain"])
