@@ -534,7 +534,9 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
     );
   }
 
-  // Longest known model code that `raw` starts with (radiator stickers).
+  // Earlier radiator formats (switched off, commented out): longest known model
+  // code that `raw` starts with.
+  /*
   String? _radiatorModelPrefix(String raw) {
     final up = raw.toUpperCase();
     String? best;
@@ -554,6 +556,7 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
     if (best == null || raw.length <= best.length) return null;
     return best;
   }
+  */
 
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_isProcessing) return;
@@ -580,13 +583,19 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
     // and the VIN is the WHOLE scanned string.
     final RegExpMatch? dmMatch =
         RegExp(r'^([A-Za-z0-9]+:[A-Za-z0-9]+)\s').firstMatch(raw);
-    final String? rmModel = dmMatch != null ? dmMatch.group(1) : _radiatorModelPrefix(raw);
+    // Earlier radiator formats are switched off (kept here, commented out):
+    //   HR200L5GAA 416/11/260121:11:45
+    //   HR200L5GAA1017/11/260122:08:53
+    //   HR200L5GAA :DH045B :171126: B:51164
+    // final String? rmModel = dmMatch != null ? dmMatch.group(1) : _radiatorModelPrefix(raw);
+    final String? rmModel = dmMatch?.group(1);
     final int spaceIdx = rmModel == null ? -1 : 0;
     String partNo;
     String engineSerial;
     if (rmModel != null) {
       partNo = rmModel;
-      engineSerial = dmMatch != null ? raw : raw.substring(rmModel.length).trim();
+      engineSerial = raw; // VIN = the whole DataMatrix string
+      // (earlier formats: raw.substring(rmModel.length).trim())
 {% else %}
     final int spaceIdx = raw.indexOf(' ');
     String partNo;
@@ -622,7 +631,7 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
       setState(() => _isProcessing = true);
 {% else %}
       setState(() => _isProcessing = true);
-      _showErrorDialog('Invalid {{ 'radiator' if is_radiator else 'engine' }} barcode. Expected format: {{ 'MODEL SERIAL DD/MM/YY SHIFT HH:MM:SS' if is_radiator else 'PART_NO SERIAL_NO' }}{% if is_radiator %}\nScanned: "$raw" (${_scanData.length} saved model codes){% endif %}');
+      _showErrorDialog('Invalid {{ 'radiator' if is_radiator else 'engine' }} barcode. Expected format: {{ 'MODEL_NO:CODE :XXXXX :DDMMYY: C:NNNN (DataMatrix)' if is_radiator else 'PART_NO SERIAL_NO' }}{% if is_radiator %}\nScanned: "$raw" (${_scanData.length} saved model codes){% endif %}');
       return;
 {% endif %}
     }
@@ -675,13 +684,19 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
     // and the VIN is the WHOLE scanned string.
     final RegExpMatch? dmMatch =
         RegExp(r'^([A-Za-z0-9]+:[A-Za-z0-9]+)\s').firstMatch(raw);
-    final String? rmModel = dmMatch != null ? dmMatch.group(1) : _radiatorModelPrefix(raw);
+    // Earlier radiator formats are switched off (kept here, commented out):
+    //   HR200L5GAA 416/11/260121:11:45
+    //   HR200L5GAA1017/11/260122:08:53
+    //   HR200L5GAA :DH045B :171126: B:51164
+    // final String? rmModel = dmMatch != null ? dmMatch.group(1) : _radiatorModelPrefix(raw);
+    final String? rmModel = dmMatch?.group(1);
     final int spaceIdx = rmModel == null ? -1 : 0;
     String partNo;
     String engineSerial;
     if (rmModel != null) {
       partNo = rmModel;
-      engineSerial = dmMatch != null ? raw : raw.substring(rmModel.length).trim();
+      engineSerial = raw; // VIN = the whole DataMatrix string
+      // (earlier formats: raw.substring(rmModel.length).trim())
 {% else %}
     final int spaceIdx = raw.indexOf(' ');
     String partNo;
@@ -713,7 +728,7 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
       setState(() => _isProcessing = true);
 {% else %}
       setState(() => _isProcessing = true);
-      _showErrorDialog('Invalid {{ 'radiator' if is_radiator else 'engine' }} barcode. Expected format: {{ 'MODEL SERIAL DD/MM/YY SHIFT HH:MM:SS' if is_radiator else 'PART_NO SERIAL_NO' }}{% if is_radiator %}\nScanned: "$raw" (${_scanData.length} saved model codes){% endif %}');
+      _showErrorDialog('Invalid {{ 'radiator' if is_radiator else 'engine' }} barcode. Expected format: {{ 'MODEL_NO:CODE :XXXXX :DDMMYY: C:NNNN (DataMatrix)' if is_radiator else 'PART_NO SERIAL_NO' }}{% if is_radiator %}\nScanned: "$raw" (${_scanData.length} saved model codes){% endif %}');
       return;
 {% endif %}
     }
