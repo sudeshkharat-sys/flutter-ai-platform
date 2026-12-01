@@ -15,7 +15,7 @@ Usage:
     python fetch_and_mail.py             (YESTERDAY -> mail; best for the 8 AM run)
     python fetch_and_mail.py --today     (today so far -> mail)
     python fetch_and_mail.py 2026-11-24  (any date, e.g. for testing)
-    add --dry-run to any of them: shows the mail, sends nothing
+    add --dry-run to any of them: shows the mail, saves the Excel and a .eml mail preview, sends nothing
 
 Run it every morning with Windows Task Scheduler (see README).
 """
@@ -133,6 +133,15 @@ def main():
             print("--- DRY RUN: nothing was sent ---\n")
             print(msg.get_body(preferencelist=("plain",)).get_content())
             print(f"Excel saved: {path}")
+            # The whole mail as a file: double-click it to open it in Outlook / Mail and see
+            # exactly what the receiver sees (table in the body + Excel attached). Nothing is sent.
+            if not msg["From"]:
+                msg["From"] = "reports@example.com"
+            if not msg["To"]:
+                msg["To"] = "you@example.com"
+            eml_path = folder / f"DigitalEye_Daily_{day}.eml"
+            eml_path.write_bytes(bytes(msg))
+            print(f"Mail preview saved: {eml_path}  (double-click to open it in Outlook)")
             return
         mailer.send(settings, msg)
     except Exception as e:
