@@ -2771,7 +2771,7 @@ def _sheet_title(name: str, used: set) -> str:
     return title
 
 
-THUMB_WIDTH = 200      # pixels: width of the small photo in the Excel
+IMAGE_WIDTH = 480      # pixels: width of a photo on the "Photos" tab
 
 
 def _row_image_file(row: dict):
@@ -2788,13 +2788,17 @@ def _row_image_file(row: dict):
     return target if target.is_file() else None
 
 
-def _add_thumbnail(ws, row_number: int, column: int, row: dict):
-    """Puts a small copy of the task's photo inside the Excel cell. The picture is
-    stored in the file itself (no link). If Pillow is missing or the photo is
-    unreadable, the cell is simply left empty."""
+def _add_photo(ws, image_col: int, row: dict, photos):
+    """Call right after a NOT OK task row was written. If the task has a photo, the photo
+    is put on the "Photos" tab (inside the file, no link to the viewer) and the Image cell
+    of the task row becomes a "View" link that jumps to it; the photo has a "Back to table"
+    link. So the table rows keep their normal height. `photos` is a small dict that
+    remembers the Photos sheet and where its next photo goes.
+    Without Pillow, or without a readable photo, the Image cell stays empty."""
     try:
         from PIL import Image as PILImage
         from openpyxl.drawing.image import Image as XlImage
+        from openpyxl.styles import Alignment, Font
     except ImportError:
         return
     path = _row_image_file(row)
@@ -2803,17 +2807,31 @@ def _add_thumbnail(ws, row_number: int, column: int, row: dict):
     try:
         with PILImage.open(path) as img:
             img = img.convert("RGB")
-            height = max(1, int(img.height * THUMB_WIDTH / img.width))
-            img = img.resize((THUMB_WIDTH, height))
+            height = max(1, int(img.height * IMAGE_WIDTH / img.width))
+            img = img.resize((IMAGE_WIDTH, height))
             buf = io.BytesIO()
-            img.save(buf, "JPEG", quality=70)
+            img.save(buf, "JPEG", quality=75)
     except Exception:
         return
     buf.seek(0)
+
+    photo_ws = photos["ws"]
+    title_row = photos["next"]
+    photo_ws.cell(row=title_row, column=1,
+                  value=f"{row.get('vin', '')}  |  {row.get('taskName', '')}  |  {row.get('date', '')} {row.get('time', '')}  |  {row.get('result', '')}")
+    photo_ws.cell(row=title_row, column=1).font = Font(bold=True)
+    back = photo_ws.cell(row=title_row, column=8, value="Back to table")
+    back.hyperlink = f"#'{ws.title}'!A{ws.max_row}"
+    back.font = Font(color="0563C1", underline="single")
     picture = XlImage(buf)
-    picture.width, picture.height = THUMB_WIDTH, height
-    ws.add_image(picture, f"{get_column_letter(column)}{row_number}")
-    ws.row_dimensions[row_number].height = height * 0.75 + 4       # pixels -> points
+    picture.width, picture.height = IMAGE_WIDTH, height
+    photo_ws.add_image(picture, f"A{title_row + 1}")
+    photos["next"] = title_row + 2 + (height + 19) // 20 + 1          # normal rows are 20 px high
+
+    view = ws.cell(row=ws.max_row, column=image_col, value="View")
+    view.hyperlink = f"#'{photo_ws.title}'!A{title_row}"
+    view.font = Font(color="0563C1", underline="single")
+    view.alignment = Alignment(horizontal="center")
 
 
 def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> bytes:
@@ -2971,6 +2989,9 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
     ws.column_dimensions["V"].width = 14
     ws.column_dimensions["W"].width = 16
 
+    # Photos of the NOT OK rows go on one extra tab at the end (made when the first photo is added)
+    photos = {"ws": None, "next": 1, "title": _sheet_title("Photos", used)}
+
     # Then one tab per app
     for app_name, rows in by_app.items():
         ws = wb.create_sheet(_sheet_title(app_name, used))
@@ -2992,7 +3013,11 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
                 ws.append([r.get(k, "") for _l, k in EXCEL_COLUMNS])
                 if r.get("result") != "OK":
                     ws.cell(row=ws.max_row, column=result_col).fill = light_red
-                    _add_thumbnail(ws, ws.max_row, image_col, r)      # small photo, NOT OK rows only
+                    if photos["ws"] is None and _row_image_file(r) is not None:
+                        photos["ws"] = wb.create_sheet(photos["title"])      # the Photos tab is made only when there is a photo
+                        photos["ws"].column_dimensions["A"].width = 30
+                    if photos["ws"] is not None:
+                        _add_photo(ws, image_col, r, photos)               # NOT OK rows only: a "View" link
         for i, (label, _k) in enumerate(EXCEL_COLUMNS, start=1):
             ws.column_dimensions[get_column_letter(i)].width = max(14, len(label) + 4)
         ws.column_dimensions["A"].width = 26
