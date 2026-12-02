@@ -118,3 +118,19 @@ Files: `pc_receiver_viewer/viewer.py` (`_render_day_mail`, `_build_day_workbook`
 3. **Image LINK in mail/Excel (idea only, NOT built - later, maybe never):** a link like `/api/image?...` needs viewer login and network access, and shows the viewer address to anyone the file is forwarded to. Decision for now: images are embedded in the Excel only, no links, no images in the mail body.
 4. **Task column shows "model code - AI model name" (left as is for now, change later):** cause is `AppBuilder.js` (~lines 1279 and 1294): `taskName` falls back to `${model_code} - ${vision_project_name}` when the instruction is empty. Later fix: type an instruction for each AI model (then rebuild the APK) and/or change the fallback so it is never empty. Old rows keep the old name.
 5. **Mail signature + exe (built, untested on Windows/Outlook):** footer is now a signature (Mahindra Digital Eye logo, "Digital Eye Inspection", "Automated Quality Inspection | Mahindra"; no plant name). The logo is sent inside the mail (cid), fetched from the viewer `/api/mail-logo`. `pc_receiver_viewer/build_mailer_exe.bat` builds `fetch_and_mail.exe`; settings stay in `mail_settings.json` next to it, one line per run in `fetch_and_mail.log`. To check on a PC: `--outlook-show` first.
+
+## Export / Import app between local platform and exe (agreed idea, NOT built - do after the lighting test)
+Why: the local app build sometimes crashes but the exe platform (`deploy/exe`) works, and each has its OWN database, so an app made on one does not exist on the other. Need to move an app both ways (local -> exe and exe -> local) and still get a normal in-place UPDATE on the phones, without touching the PC link, receiver or server sync.
+- Signing is already the same everywhere: every generated app uses the fixed committed keystore (`app_build.gradle.j2`, `generator.py`). Identity = `package_name` + app name + `build_number` (versionCode, must go up).
+- Plan: "Export app" button in the App Builder = one zip with app settings (package name, app name, build number), tasks, class rules, reference images and the model files. "Import app" on the other side creates/updates the app with the SAME identity. Build number only goes up; on a name clash it updates the existing app after a confirm.
+- Existing pieces: "Duplicate" (stays in one DB), `export_router.py` (`/pc-export` pack for pc_runner, `_flutter.zip`), `AppBuilder.js` handleDownloadPcPack.
+- Still to check: whether the PC link / sync settings live in the phone app or on the server. Cannot be tested here (needs both platforms and a phone).
+
+## Lighting / black vs gray problem - "monochrome" test app (NEXT, discussed, NOT built)
+Problem: flash, brightness and shadows make black parts look gray and gray parts look black, so detection confuses them.
+- Goal is NOT to stay monochrome: it is to remove the lighting effect (shadow/glare) so black stays black and gray stays gray. Keep color so the existing models still work (maybe a small fine-tune).
+- Methods to try: background division (blur the image to find the light, divide it out), CLAHE on the L channel (LAB), Retinex (MSR), gamma / white balance, reference patch. Also compare plain grayscale and black/white threshold (threshold may hurt: black and dark gray get merged).
+- Physical side: no direct flash, diffuse light, lock exposure and white balance.
+- Run it on the PC first (pc_runner already uses OpenCV before the model); phone TFLite is slower/harder.
+- First step: an offline Python test tool. Input = folder of real images (including bad flash/shadow ones) + the `.pt`; output = original next to each method + model detections per method. Then, if it helps, a small separate test app, then the main app.
+- Needed from the user: 5-10 sample images (some wrongly black/gray), the `.pt`, and which part is confused (is the class defined by color or by shape?).
