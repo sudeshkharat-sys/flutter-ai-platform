@@ -44,6 +44,7 @@ import zipfile
 import sys
 import threading
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -2695,11 +2696,14 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     sub = 'style="border:1px solid #ccc;padding:4px 10px;background:#eee;font-weight:bold;text-align:center;"'
     nok_head = 'style="border:1px solid #ccc;padding:4px 10px;background:#F8D7DA;font-weight:bold;text-align:center;"'
     nok_cell = 'style="border:1px solid #ccc;padding:4px 10px;text-align:center;background:#F8D7DA;"'
+    zero_cell = 'style="border:1px solid #ccc;padding:4px 10px;text-align:center;background:#99FF99;"'   # NOT OK = 0 -> green
     # dark line on the left of each group (All / Shift A / B / C), so the groups are easy to tell apart
     bar = "border-left:3px solid #333;"
     def with_bar(style):
         # added at the END so it wins over the grey 'border:1px solid #ccc' before it
         return style[:-1] + bar + '"'
+    def cell_for_nok(value):
+        return zero_cell if value == 0 else nok_cell     # 0 NOT OK = green, anything else = red
     head_g, sub_g, nok_head_g = with_bar(head), with_bar(sub), with_bar(nok_head)
     cell_g, nok_cell_g = with_bar(cell), with_bar(nok_cell)
 
@@ -2714,7 +2718,7 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
             values = row_values(total, by_shift)
             name = st["app"] if i == 0 else ""
             html.append(f'<tr><td {left}>{name}</td><td {cell}>{measure}</td>'
-                        + "".join(f"<td {(nok_cell if k % 4 == 2 else cell_g if k % 4 == 0 else cell)}>{v}</td>"
+                        + "".join(f"<td {(cell_for_nok(v) if k % 4 == 2 else cell_g if k % 4 == 0 else cell)}>{v}</td>"
                                   for k, v in enumerate(values)) + "</tr>")
             plain.append(name.ljust(24) + measure.ljust(9) + "".join(str(v).ljust(7) for v in values))
     html.append("</table>")
@@ -2737,6 +2741,51 @@ def _sheet_title(name: str, used: set) -> str:
     return title
 
 
+THUMB_WIDTH = 200      # pixels: width of the small photo in the Excel
+
+
+def _row_image_file(row: dict):
+    """The saved photo of a task row (a file under the data folder), or None."""
+    url = row.get("imageUrl")
+    if not url:
+        return None
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    try:
+        rel = f"{_safe_name(q['device'][0])}/{_safe_name(q['appName'][0])}/{q['batch'][0]}/{q['rel'][0]}"
+        target = _resolve_under_data_dir(rel)
+    except Exception:
+        return None
+    return target if target.is_file() else None
+
+
+def _add_thumbnail(ws, row_number: int, column: int, row: dict):
+    """Puts a small copy of the task's photo inside the Excel cell. The picture is
+    stored in the file itself (no link). If Pillow is missing or the photo is
+    unreadable, the cell is simply left empty."""
+    try:
+        from PIL import Image as PILImage
+        from openpyxl.drawing.image import Image as XlImage
+    except ImportError:
+        return
+    path = _row_image_file(row)
+    if path is None:
+        return
+    try:
+        with PILImage.open(path) as img:
+            img = img.convert("RGB")
+            height = max(1, int(img.height * THUMB_WIDTH / img.width))
+            img = img.resize((THUMB_WIDTH, height))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=70)
+    except Exception:
+        return
+    buf.seek(0)
+    picture = XlImage(buf)
+    picture.width, picture.height = THUMB_WIDTH, height
+    ws.add_image(picture, f"{get_column_letter(column)}{row_number}")
+    ws.row_dimensions[row_number].height = height * 0.75 + 4       # pixels -> points
+
+
 def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> bytes:
     """One Excel for the day.
     - First tab "Summary": every visible app one after another (display name on
@@ -2749,6 +2798,7 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
     red = PatternFill("solid", fgColor="C8102E")
     grey = PatternFill("solid", fgColor="EEEEEE")
     light_red = PatternFill("solid", fgColor="F8D7DA")
+    light_green = PatternFill("solid", fgColor="99FF99")      # NOT OK = 0
     center = Alignment(horizontal="center")
     result_col = [k for _l, k in EXCEL_COLUMNS].index("result") + 1
 
@@ -2821,8 +2871,9 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
                 row += four(by_shift.get(sh, _blank_count()))
             ws.append(row)
             style_row(ws, ws.max_row, N_COLS, align=center)
-            for col in range(5, N_COLS + 1, 4):  # NOK columns: light red
-                ws.cell(row=ws.max_row, column=col).fill = light_red
+            for col in range(5, N_COLS + 1, 4):  # NOK columns: red, or green when the number is 0
+                cell = ws.cell(row=ws.max_row, column=col)
+                cell.fill = light_green if cell.value == 0 else light_red
             for col in range(6, N_COLS + 1, 4):  # % columns: show as 95.2%
                 ws.cell(row=ws.max_row, column=col).number_format = "0.0%"
             ws.cell(row=ws.max_row, column=1).alignment = Alignment(horizontal="left")
@@ -2903,16 +2954,19 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
 
         ws.append([f"NOT OK vehicles of this day ({len(failed)} VINs failed, all their tasks shown)"])
         style_row(ws, ws.max_row, 1, font=Font(bold=True, size=12))
-        ws.append([label for label, _k in EXCEL_COLUMNS])
-        style_row(ws, ws.max_row, len(EXCEL_COLUMNS), fill=red, font=Font(bold=True, color="FFFFFF"), align=center)
+        ws.append([label for label, _k in EXCEL_COLUMNS] + ["Image"])
+        style_row(ws, ws.max_row, len(EXCEL_COLUMNS) + 1, fill=red, font=Font(bold=True, color="FFFFFF"), align=center)
+        image_col = len(EXCEL_COLUMNS) + 1
         for tasks in failed:
             for r in tasks:
                 ws.append([r.get(k, "") for _l, k in EXCEL_COLUMNS])
                 if r.get("result") != "OK":
                     ws.cell(row=ws.max_row, column=result_col).fill = light_red
+                    _add_thumbnail(ws, ws.max_row, image_col, r)      # small photo, NOT OK rows only
         for i, (label, _k) in enumerate(EXCEL_COLUMNS, start=1):
             ws.column_dimensions[get_column_letter(i)].width = max(14, len(label) + 4)
         ws.column_dimensions["A"].width = 26
+        ws.column_dimensions[get_column_letter(len(EXCEL_COLUMNS) + 1)].width = 30
 
     buf = io.BytesIO()
     wb.save(buf)

@@ -111,8 +111,9 @@ silver and a silver part can look black.
 - Why: on-device TFLite live detection can't match the Python sequence viewer (`.pt` via Ultralytics `predict()`).
 - Target architecture, status of step 1 ("Runner Cam") and step 2 (model + stop-on-result, simulated only), staged build order, decisions already made, cross-repo note.
 
-## Daily report mail / Excel changes (agreed, NOT built yet - do later)
-Files: `pc_receiver_viewer/viewer.py` (`_render_day_mail`, `_build_day_workbook`), `frontend/src/components/AppBuilder.js` (task names).
-1. **Small image in Excel:** in each app tab, under "NOT OK vehicles of this day", add an Image column with a small thumbnail (about 200 px wide) for NOT OK rows only. The picture is stored inside the Excel (needs Pillow). No image links, and no images in the mail body: a link would expose the viewer address and only works with login/network access (Mahindra data safety).
-2. **Green for zero:** NOT OK cells that are 0 get green `#99FF99` (R153 G255 B153); above 0 stay light red `#F8D7DA`. Applies to the mail table and the Excel Summary tab. Still to confirm: same rule for the per-app tabs?
-3. **Task column shows "model code - AI model name":** cause is `AppBuilder.js` (~lines 1279 and 1294): `taskName` falls back to `${model_code} - ${vision_project_name}` when the instruction is empty. Fix: type an instruction for each AI model (then rebuild the APK) and/or change the fallback so it is never empty. Old rows keep the old name.
+## Daily report mail / Excel changes
+Files: `pc_receiver_viewer/viewer.py` (`_render_day_mail`, `_build_day_workbook`, `_add_thumbnail`), `frontend/src/components/AppBuilder.js` (task names).
+1. **Small image in Excel (built, tested with fake data only):** per-app tab, "NOT OK vehicles of this day", new Image column with a 200 px thumbnail on NOT OK rows only. The picture is stored inside the Excel (needs Pillow, added to requirements.txt; without it the cell stays empty).
+2. **Green for zero (built, tested):** NOT OK = 0 gets green `#99FF99`, above 0 stays light red `#F8D7DA`. In the mail table and the Excel Summary tab. The per-app tab tables are not coloured (not asked).
+3. **Image LINK in mail/Excel (idea only, NOT built - later, maybe never):** a link like `/api/image?...` needs viewer login and network access, and shows the viewer address to anyone the file is forwarded to. Decision for now: images are embedded in the Excel only, no links, no images in the mail body.
+4. **Task column shows "model code - AI model name" (left as is for now, change later):** cause is `AppBuilder.js` (~lines 1279 and 1294): `taskName` falls back to `${model_code} - ${vision_project_name}` when the instruction is empty. Later fix: type an instruction for each AI model (then rebuild the APK) and/or change the fallback so it is never empty. Old rows keep the old name.
