@@ -1,0 +1,14 @@
+name: camera_diag
+description: Lists every camera / sensor of the phone and tests which ones an app can really use (black-and-white sensor check).
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
