@@ -2715,7 +2715,8 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
             values += nums(by_shift.get(sh, _blank_count()))
         return values
 
-    plain = [f"Digital Eye Inspection Report for {day}", "",
+    plain = ["Dear Team,", "",
+             f"Please find the Digital Eye Inspection Report for {day} below. The detailed Excel is attached.", "",
              "App".ljust(24) + "Measure".ljust(9)
              + "".join(g.ljust(28) for g in ("All", "Shift A", "Shift B", "Shift C")),
              " " * 33 + "".join(h.ljust(7) for _ in range(4) for h in ("Total", "OK", "NOT OK", "%"))]
@@ -2736,7 +2737,8 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     head_g, sub_g, nok_head_g = with_bar(head), with_bar(sub), with_bar(nok_head)
     cell_g, nok_cell_g = with_bar(cell), with_bar(nok_cell)
 
-    html = [f"<p>Digital Eye Inspection Report for <b>{day}</b></p>",
+    html = ["<p>Dear Team,</p>",
+            f"<p>Please find the <b>Digital Eye Inspection Report</b> for <b>{day}</b> below. The detailed Excel is attached.</p>",
             '<table style="border-collapse:collapse;font-family:Arial;font-size:13px;">',
             f'<tr><th {head} rowspan="2">App</th><th {head} rowspan="2">Measure</th>'
             + "".join(f'<th {head_g} colspan="4">{g}</th>' for g in ("All", "Shift A", "Shift B", "Shift C"))
@@ -2753,9 +2755,9 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     html.append("</table>")
     note = ("The attached Excel starts with a Summary tab (this table with pie charts), then one tab per app "
             "with the NOT OK VINs of that day and all their tasks. Shift C is counted with the day before it.")
-    plain += ["", note, "", "Digital Eye Inspection", "Automated Quality Inspection | Mahindra",
+    plain += ["", note, "", "Regards,", "Digital Eye Inspection", "Automated Quality Inspection | Mahindra",
               "This is an automatic mail. Please do not reply."]
-    html += [f"<p>{note}</p>", MAIL_SIGNATURE_HTML]
+    html += [f"<p>{note}</p>", "<p>Regards,</p>", MAIL_SIGNATURE_HTML]
     return "\n".join(plain), "".join(html)
 
 
@@ -2771,7 +2773,7 @@ def _sheet_title(name: str, used: set) -> str:
     return title
 
 
-IMAGE_WIDTH = 480      # pixels: width of a photo on the "Photos" tab
+IMAGE_WIDTH = 360      # pixels: width of the photo when its row is opened in the Excel
 
 
 def _row_image_file(row: dict):
@@ -2788,16 +2790,16 @@ def _row_image_file(row: dict):
     return target if target.is_file() else None
 
 
-def _add_photo(ws, image_col: int, row: dict, photos):
-    """Call right after a NOT OK task row was written. If the task has a photo, the photo
-    is put on the "Photos" tab (inside the file, no link to the viewer) and the Image cell
-    of the task row becomes a "View" link that jumps to it; the photo has a "Back to table"
-    link. So the table rows keep their normal height. `photos` is a small dict that
-    remembers the Photos sheet and where its next photo goes.
-    Without Pillow, or without a readable photo, the Image cell stays empty."""
+def _add_image_row(ws, image_col: int, row: dict, col_px: list):
+    """Call right after a NOT OK task row was written. If the task has a photo, a hidden
+    row is added right below it, holding the photo (stored inside the file, no link) and
+    a short centered text next to it. In Excel the small [+] at the left of the task row
+    opens it, [-] closes it, so only that row gets taller, on the same page.
+    Without Pillow, or without a readable photo, nothing is added."""
     try:
         from PIL import Image as PILImage
         from openpyxl.drawing.image import Image as XlImage
+        from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
         from openpyxl.styles import Alignment, Font
     except ImportError:
         return
@@ -2815,23 +2817,39 @@ def _add_photo(ws, image_col: int, row: dict, photos):
         return
     buf.seek(0)
 
-    photo_ws = photos["ws"]
-    title_row = photos["next"]
-    photo_ws.cell(row=title_row, column=1,
-                  value=f"{row.get('vin', '')}  |  {row.get('taskName', '')}  |  {row.get('date', '')} {row.get('time', '')}  |  {row.get('result', '')}")
-    photo_ws.cell(row=title_row, column=1).font = Font(bold=True)
-    back = photo_ws.cell(row=title_row, column=8, value="Back to table")
-    back.hyperlink = f"#'{ws.title}'!A{ws.max_row}"
-    back.font = Font(color="0563C1", underline="single")
-    picture = XlImage(buf)
-    picture.width, picture.height = IMAGE_WIDTH, height
-    photo_ws.add_image(picture, f"A{title_row + 1}")
-    photos["next"] = title_row + 2 + (height + 19) // 20 + 1          # normal rows are 20 px high
-
-    view = ws.cell(row=ws.max_row, column=image_col, value="View")
-    view.hyperlink = f"#'{photo_ws.title}'!A{title_row}"
+    task_row = ws.max_row
+    view = ws.cell(row=task_row, column=image_col, value="View photo  (click + on the left)")
     view.font = Font(color="0563C1", underline="single")
-    view.alignment = Alignment(horizontal="center")
+    view.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[task_row].collapsed = True
+
+    photo_row = task_row + 1
+    ws.cell(row=photo_row, column=1)                     # makes the row exist, so the next task starts below it
+    ws.row_dimensions[photo_row].height = height * 0.75 + 12     # pixels -> points
+    ws.row_dimensions[photo_row].outlineLevel = 1
+    ws.row_dimensions[photo_row].hidden = True           # closed until [+] is clicked
+
+    # the photo starts in column A and ends inside the column where IMAGE_WIDTH is used up
+    left, end_col = IMAGE_WIDTH, 0
+    while end_col < len(col_px) - 1 and left > col_px[end_col]:
+        left -= col_px[end_col]
+        end_col += 1
+    picture = XlImage(buf)
+    picture.anchor = TwoCellAnchor(
+        editAs="twoCell",                                # follows its row: hidden when the row is closed
+        _from=AnchorMarker(col=0, colOff=0, row=photo_row - 1, rowOff=6 * 9525),
+        to=AnchorMarker(col=end_col, colOff=left * 9525, row=photo_row - 1, rowOff=(height + 6) * 9525))
+    ws.add_image(picture)
+
+    # the details, next to the photo, centered in the opened row so they are easy to read
+    text_col = end_col + 2
+    ws.merge_cells(start_row=photo_row, start_column=text_col, end_row=photo_row, end_column=text_col + 4)
+    detail = ws.cell(row=photo_row, column=text_col)
+    detail.value = (f"VIN: {row.get('vin', '')}\nTask: {row.get('taskName', '')}\n"
+                    f"Detected: {row.get('className', '')}\nResult: {row.get('result', '')}\n"
+                    f"{row.get('date', '')} {row.get('time', '')}")
+    detail.font = Font(size=12, bold=True)
+    detail.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
 
 def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> bytes:
@@ -2989,9 +3007,6 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
     ws.column_dimensions["V"].width = 14
     ws.column_dimensions["W"].width = 16
 
-    # Photos of the NOT OK rows go on one extra tab at the end (made when the first photo is added)
-    photos = {"ws": None, "next": 1, "title": _sheet_title("Photos", used)}
-
     # Then one tab per app
     for app_name, rows in by_app.items():
         ws = wb.create_sheet(_sheet_title(app_name, used))
@@ -3008,16 +3023,16 @@ def _build_day_workbook(per_app: list[dict], by_app: dict[str, list[dict]]) -> b
         ws.append([label for label, _k in EXCEL_COLUMNS] + ["Image"])
         style_row(ws, ws.max_row, len(EXCEL_COLUMNS) + 1, fill=red, font=Font(bold=True, color="FFFFFF"), align=center)
         image_col = len(EXCEL_COLUMNS) + 1
+        ws.sheet_properties.outlinePr.summaryBelow = False       # the [+] sits on the task row, the photo opens below it
+        ws.sheet_format.outlineLevelRow = 1                      # shows the [+] / [-] buttons at the left
+        col_px = [int((26 if i == 1 else max(14, len(label) + 4)) * 7 + 5) for i, (label, _k) in enumerate(EXCEL_COLUMNS, start=1)]
+        col_px.append(int(30 * 7 + 5))
         for tasks in failed:
             for r in tasks:
                 ws.append([r.get(k, "") for _l, k in EXCEL_COLUMNS])
                 if r.get("result") != "OK":
                     ws.cell(row=ws.max_row, column=result_col).fill = light_red
-                    if photos["ws"] is None and _row_image_file(r) is not None:
-                        photos["ws"] = wb.create_sheet(photos["title"])      # the Photos tab is made only when there is a photo
-                        photos["ws"].column_dimensions["A"].width = 30
-                    if photos["ws"] is not None:
-                        _add_photo(ws, image_col, r, photos)               # NOT OK rows only: a "View" link
+                    _add_image_row(ws, image_col, r, col_px)       # NOT OK rows only: opens with [+]
         for i, (label, _k) in enumerate(EXCEL_COLUMNS, start=1):
             ws.column_dimensions[get_column_letter(i)].width = max(14, len(label) + 4)
         ws.column_dimensions["A"].width = 26
