@@ -110,3 +110,9 @@ silver and a silver part can look black.
 ## LIVE_FEED_RUNNER_PLAN.md - live feed runner.py (staged)
 - Why: on-device TFLite live detection can't match the Python sequence viewer (`.pt` via Ultralytics `predict()`).
 - Target architecture, status of step 1 ("Runner Cam") and step 2 (model + stop-on-result, simulated only), staged build order, decisions already made, cross-repo note.
+
+## Daily report mail / Excel changes (agreed, NOT built yet - do later)
+Files: `pc_receiver_viewer/viewer.py` (`_render_day_mail`, `_build_day_workbook`), `frontend/src/components/AppBuilder.js` (task names).
+1. **Small image in Excel:** in each app tab, under "NOT OK vehicles of this day", add an Image column with a small thumbnail (about 200 px wide) for NOT OK rows only. The picture is stored inside the Excel (needs Pillow). No image links, and no images in the mail body: a link would expose the viewer address and only works with login/network access (Mahindra data safety).
+2. **Green for zero:** NOT OK cells that are 0 get green `#99FF99` (R153 G255 B153); above 0 stay light red `#F8D7DA`. Applies to the mail table and the Excel Summary tab. Still to confirm: same rule for the per-app tabs?
+3. **Task column shows "model code - AI model name":** cause is `AppBuilder.js` (~lines 1279 and 1294): `taskName` falls back to `${model_code} - ${vision_project_name}` when the instruction is empty. Fix: type an instruction for each AI model (then rebuild the APK) and/or change the fallback so it is never empty. Old rows keep the old name.
