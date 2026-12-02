@@ -2669,6 +2669,35 @@ def _all_apps_stats(per_app: list[dict]) -> dict:
     return total
 
 
+# Signature at the bottom of the mail. The logo is NOT a web link: the sender attaches it
+# to the mail (content id "digitaleyelogo"), so it also shows for people outside the network.
+MAIL_LOGO_CID = "digitaleyelogo"
+MAIL_SIGNATURE_HTML = (
+    '<table style="border-collapse:collapse;margin-top:18px;font-family:Arial;"><tr>'
+    f'<td style="padding-right:14px;border-right:3px solid #C8102E;"><img src="cid:{MAIL_LOGO_CID}" width="170" alt="Mahindra Digital Eye"></td>'
+    '<td style="padding-left:14px;font-size:12px;color:#444;line-height:1.5;">'
+    '<b style="color:#222;font-size:13px;">Digital Eye Inspection</b><br>'
+    'Automated Quality Inspection | Mahindra<br>'
+    '<span style="color:#888;">This is an automatic mail. Please do not reply.</span></td>'
+    '</tr></table>')
+
+
+def _mail_logo_bytes() -> bytes:
+    """The logo for the mail signature, shrunk to about 240 px wide (about 11 KB).
+    Without Pillow the full-size logo is used."""
+    import base64
+    original = base64.b64decode(LOGO_PNG_BASE64)
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(original)) as img:
+            img = img.resize((240, max(1, int(img.height * 240 / img.width))))
+            buf = io.BytesIO()
+            img.save(buf, "PNG", optimize=True)
+            return buf.getvalue()
+    except Exception:
+        return original
+
+
 def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     """Plain-text and HTML mail body: ONE table, same layout as the Excel Summary
     tab. Columns: All, Shift A, Shift B, Shift C, each with Total / OK / NOT OK.
@@ -2724,8 +2753,9 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
     html.append("</table>")
     note = ("The attached Excel starts with a Summary tab (this table with pie charts), then one tab per app "
             "with the NOT OK VINs of that day and all their tasks. Shift C is counted with the day before it.")
-    plain += ["", note, "Automatic mail from Digital Eye Inspection."]
-    html += [f"<p>{note}</p>", '<p style="color:#888;">Automatic mail from Digital Eye Inspection.</p>']
+    plain += ["", note, "", "Digital Eye Inspection", "Automated Quality Inspection | Mahindra",
+              "This is an automatic mail. Please do not reply."]
+    html += [f"<p>{note}</p>", MAIL_SIGNATURE_HTML]
     return "\n".join(plain), "".join(html)
 
 
@@ -2999,6 +3029,12 @@ async def api_daily_summary(day: str, _: None = Depends(_require_session)):
     return {k: pkg[k] for k in ("day", "apps", "plain", "html", "notokRows")}
 
 
+@app.get("/api/mail-logo")
+async def api_mail_logo(_: None = Depends(_require_session)):
+    """The small logo for the mail signature (used by fetch_and_mail.py)."""
+    return Response(content=_mail_logo_bytes(), media_type="image/png")
+
+
 @app.get("/download/daily-excel")
 async def download_daily_excel(day: str, _: None = Depends(_require_session)):
     """The Excel (one tab per app) for one shift day."""
@@ -3029,6 +3065,7 @@ def _send_daily_report(day: str):
     msg["To"] = ", ".join(recipients)
     msg.set_content(pkg["plain"])
     msg.add_alternative(pkg["html"], subtype="html")
+    msg.get_body(preferencelist=("html",)).add_related(_mail_logo_bytes(), "image", "png", cid=f"<{MAIL_LOGO_CID}>")
     msg.add_attachment(pkg["excel"], maintype="application",
                        subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                        filename=f"DigitalEye_Daily_{day}.xlsx")

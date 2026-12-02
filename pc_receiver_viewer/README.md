@@ -243,3 +243,13 @@ python fetch_and_mail.py 2026-11-30 --outlook-show    # opens the finished mail 
 python fetch_and_mail.py 2026-11-30                   # sends it through Outlook
 ```
 For the 08:00 task in Task Scheduler choose "Run only when user is logged on" (Outlook needs the user's session).
+
+
+## Mailer as an exe (`build_mailer_exe.bat`)
+Builds `dist\fetch_and_mail.exe` (Python and pywin32 inside) so any PC that can reach the viewer can send the daily mail without Python.
+1. On a PC with Python (your flutter-ai environment) run `build_mailer_exe.bat`.
+2. Copy `fetch_and_mail.exe` to the PC that will send, in its own folder.
+3. In that folder run `fetch_and_mail.exe --setup-viewer`, then `--setup-outlook`, then test with `fetch_and_mail.exe 2026-12-01 --outlook-show`.
+4. Task Scheduler: Program = the exe, Start in = its folder, "Run only when user is logged on" (Outlook needs the user).
+The viewer address and password are NOT inside the exe: they are saved in `mail_settings.json` next to it. Every run adds one line to `fetch_and_mail.log` there.
+The mail signature logo is fetched from the viewer (`/api/mail-logo`) and sent inside the mail, not as a link.

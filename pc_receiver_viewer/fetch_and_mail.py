@@ -90,18 +90,29 @@ def build_day_message(settings, day):
     print(f"Getting the Excel ({summary['notokRows']} NOT OK rows) ...")
     excel = opener.open(base + "/download/daily-excel" + query, timeout=600).read()
 
+    # the logo for the signature (sent inside the mail, not as a link)
+    logo = b""
+    try:
+        logo = opener.open(base + "/api/mail-logo", timeout=60).read()
+    except Exception as e:
+        print(f"(Logo not available, the mail goes without it: {e})")
+    if not logo:
+        summary["html"] = summary["html"].replace('<img src="cid:digitaleyelogo" width="170" alt="Mahindra Digital Eye">', "")
+
     msg = EmailMessage()
     msg["Subject"] = f"Digital Eye Inspection Report - {day}"
     msg["From"] = settings.get("sender", "")
     msg["To"] = ", ".join(settings.get("recipients", []))
     msg.set_content(summary["plain"])
     msg.add_alternative(summary["html"], subtype="html")
+    if logo:
+        msg.get_body(preferencelist=("html",)).add_related(logo, "image", "png", cid="<digitaleyelogo>")
     msg.add_attachment(excel, maintype=XLSX_TYPE[0], subtype=XLSX_TYPE[1],
                        filename=f"DigitalEye_Daily_{day}.xlsx")
-    return msg, excel
+    return msg, excel, logo
 
 
-def send_via_outlook(msg, excel, day, settings, show_only=False):
+def send_via_outlook(msg, excel, logo, day, settings, show_only=False):
     """Sends (or just opens, with show_only) the mail through the Outlook app installed on this PC.
     No SMTP login is needed: Outlook uses the account it is already signed in with."""
     try:
@@ -119,12 +130,28 @@ def send_via_outlook(msg, excel, day, settings, show_only=False):
     mail.To = "; ".join(recipients)
     mail.Subject = msg["Subject"]
     mail.HTMLBody = html
+    if logo:
+        # the logo goes in as a hidden attachment that the <img src="cid:..."> in the body points to
+        logo_path = mailer.Path(tempfile.gettempdir()) / "digitaleyelogo.png"
+        logo_path.write_bytes(logo)
+        attachment = mail.Attachments.Add(str(logo_path))
+        attachment.PropertyAccessor.SetProperty("http://schemas.microsoft.com/mapi/proptag/0x3712001F", "digitaleyelogo")
+        attachment.PropertyAccessor.SetProperty("http://schemas.microsoft.com/mapi/proptag/0x7FFE000B", True)
     mail.Attachments.Add(str(xlsx_path))
     if show_only:
         mail.Display()                                # opens the mail window, nothing is sent
     else:
         mail.Send()
     return recipients
+
+
+def log_line(text):
+    """One line per run in fetch_and_mail.log next to the program, so a scheduled run can be checked later."""
+    try:
+        with open(mailer.APP_DIR / "fetch_and_mail.log", "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {text}\n")
+    except Exception:
+        pass
 
 
 def main():
@@ -167,7 +194,7 @@ def main():
         day = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
 
     try:
-        msg, excel = build_day_message(settings, day)
+        msg, excel, logo = build_day_message(settings, day)
         if dry:
             folder = mailer.Path(settings.get("reportFolder") or mailer.DOWNLOADS)
             folder.mkdir(parents=True, exist_ok=True)
@@ -186,17 +213,20 @@ def main():
             print(f"Mail preview saved: {eml_path}  (double-click to open it in Outlook)")
             return
         if use_outlook:
-            sent_to = send_via_outlook(msg, excel, day, settings, show_only="--outlook-show" in sys.argv)
+            sent_to = send_via_outlook(msg, excel, logo, day, settings, show_only="--outlook-show" in sys.argv)
             if "--outlook-show" in sys.argv:
                 print("The mail is open in Outlook. Nothing was sent. Close the window to finish.")
             else:
                 print(f"Sent through Outlook to: {', '.join(sent_to)}")
+                log_line(f"OK  report for {day} sent through Outlook to {', '.join(sent_to)}")
             return
         mailer.send(settings, msg)
     except Exception as e:
         print(f"FAILED: {e}")
+        log_line(f"FAILED  report for {day}: {e}")
         sys.exit(1)
     print(f"Sent to: {msg['To']}")
+    log_line(f"OK  report for {day} sent to {msg['To']}")
 
 
 if __name__ == "__main__":
