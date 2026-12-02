@@ -1,0 +1,4 @@
+opencv-python
+numpy
+# only needed when you use --model:
+ultralytics

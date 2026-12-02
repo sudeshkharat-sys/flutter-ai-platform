@@ -134,3 +134,4 @@ Problem: flash, brightness and shadows make black parts look gray and gray parts
 - Run it on the PC first (pc_runner already uses OpenCV before the model); phone TFLite is slower/harder.
 - First step: an offline Python test tool. Input = folder of real images (including bad flash/shadow ones) + the `.pt`; output = original next to each method + model detections per method. Then, if it helps, a small separate test app, then the main app.
 - Needed from the user: 5-10 sample images (some wrongly black/gray), the `.pt`, and which part is confused (is the class defined by color or by shape?).
+- **Built (first version, tested only on fake-lighting images, the `--model` part not run here):** `lighting_test/lighting_test.py` (+ README, requirements). Next: run it on real photos, pick the best version, then decide on the small test app.
