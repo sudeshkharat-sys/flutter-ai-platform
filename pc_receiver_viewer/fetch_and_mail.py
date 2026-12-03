@@ -9,6 +9,8 @@ next lines, All VINs (PASS / FAIL) with Shift A/B/C -- and the attached Excel ha
 one tab per app: those tables, and below them the NOT OK results of that day.
 
 Usage:
+    fetch_and_mail.exe                 (double-click: opens a menu - setup, test mail, send; asks the day)
+    fetch_and_mail.exe --run           (no menu: mails YESTERDAY; this is what Task Scheduler runs)
     python fetch_and_mail.py --setup-viewer   (step 1: only the viewer address + password, NO mail needed)
     python fetch_and_mail.py 2026-11-24 --dry-run   (step 1: shows the table, saves the Excel, sends nothing)
     python fetch_and_mail.py --setup     (step 2: viewer address + password, then mail settings)
@@ -154,44 +156,72 @@ def log_line(text):
         pass
 
 
-def main():
-    if "--setup-outlook" in sys.argv:
-        old = mailer.load_settings()
-        if not old.get("viewerUrl"):
-            print("Not set up yet. Run first:  python fetch_and_mail.py --setup-viewer")
-            sys.exit(1)
-        rec = mailer.ask("Recipients (separate with commas)", ", ".join(old.get("recipients", [])))
-        old["recipients"] = [r.strip() for r in rec.replace(";", ",").split(",") if r.strip()]
-        old["sendVia"] = "outlook"
-        mailer.SETTINGS_FILE.write_text(json.dumps(old, indent=2))
-        print("Saved. The mail will be sent through Outlook on this PC.")
-        print("Look first:  python fetch_and_mail.py 2026-11-30 --outlook-show   (opens the mail, sends nothing)")
-        print("Send:        python fetch_and_mail.py 2026-11-30")
-        return
-    if "--setup-viewer" in sys.argv:
-        ask_setup(with_mail=False)
-        return
-    if "--setup" in sys.argv:
-        ask_setup()
-        return
+def parse_date(text):
+    """Turns what the user typed into 'YYYY-MM-DD'. Returns None if it is not a date."""
+    text = text.strip()
+    if text.isdigit() and len(text) <= 2:            # just a day number: this month
+        today = datetime.now()
+        try:
+            return datetime(today.year, today.month, int(text)).strftime("%Y-%m-%d")
+        except ValueError:
+            return None
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return None
 
-    dry = "--dry-run" in sys.argv
+
+def pick_day():
+    """Asks which day. Enter = yesterday. Returns 'YYYY-MM-DD'."""
+    today = datetime.now()
+    yesterday = today - timedelta(days=1)
+    print("\nWhich day?")
+    print(f"  1. Yesterday     ({yesterday:%Y-%m-%d})   <- just press Enter")
+    print(f"  2. Today so far  ({today:%Y-%m-%d})")
+    print("  3. Type a date")
+    while True:
+        choice = input("Choice [1]: ").strip() or "1"
+        if choice == "1":
+            return yesterday.strftime("%Y-%m-%d")
+        if choice == "2":
+            return today.strftime("%Y-%m-%d")
+        if choice == "3":
+            day = parse_date(input("Date (like 02-12-2026 or 2026-12-02, or only 2 for the 2nd of this month): "))
+            if day is None:
+                print("Not a valid date, try again.")
+            elif day > today.strftime("%Y-%m-%d"):
+                print("That date is in the future, try again.")
+            else:
+                return day
+        else:
+            print("Please type 1, 2 or 3.")
+
+
+def setup_outlook():
+    old = mailer.load_settings()
+    if not old.get("viewerUrl"):
+        print("Not set up yet. Do the viewer setup first.")
+        return False
+    rec = mailer.ask("Recipients (separate with commas)", ", ".join(old.get("recipients", [])))
+    old["recipients"] = [r.strip() for r in rec.replace(";", ",").split(",") if r.strip()]
+    old["sendVia"] = "outlook"
+    mailer.SETTINGS_FILE.write_text(json.dumps(old, indent=2))
+    print("Saved. The mail will be sent through Outlook on this PC.")
+    return True
+
+
+def run_report(day, dry=False, show=False, force_outlook=False):
+    """Builds the report for one day and sends it (or only shows it). Returns True if all went well."""
     settings = mailer.load_settings()
     if not settings.get("viewerUrl"):
-        print("Not set up yet. Run:  python fetch_and_mail.py --setup-viewer")
-        sys.exit(1)
-    use_outlook = "--outlook" in sys.argv or "--outlook-show" in sys.argv or settings.get("sendVia") == "outlook"
+        print("Not set up yet. Run the viewer setup first (menu option 1).")
+        return False
+    use_outlook = force_outlook or show or settings.get("sendVia") == "outlook"
     if not dry and not use_outlook and not settings.get("host"):
-        print("Mail is not set up yet. Run:  python fetch_and_mail.py --setup")
-        sys.exit(1)
-
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if "--today" in sys.argv:
-        day = datetime.now().strftime("%Y-%m-%d")
-    elif args:
-        day = args[0]
-    else:
-        day = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+        print("Mail is not set up yet. Run:  fetch_and_mail.exe --setup")
+        return False
 
     try:
         msg, excel, logo = build_day_message(settings, day)
@@ -211,22 +241,91 @@ def main():
             eml_path = folder / f"DigitalEye_Daily_{day}.eml"
             eml_path.write_bytes(bytes(msg))
             print(f"Mail preview saved: {eml_path}  (double-click to open it in Outlook)")
-            return
+            return True
         if use_outlook:
-            sent_to = send_via_outlook(msg, excel, logo, day, settings, show_only="--outlook-show" in sys.argv)
-            if "--outlook-show" in sys.argv:
+            sent_to = send_via_outlook(msg, excel, logo, day, settings, show_only=show)
+            if show:
                 print("The mail is open in Outlook. Nothing was sent. Close the window to finish.")
             else:
                 print(f"Sent through Outlook to: {', '.join(sent_to)}")
                 log_line(f"OK  report for {day} sent through Outlook to {', '.join(sent_to)}")
-            return
+            return True
         mailer.send(settings, msg)
     except Exception as e:
         print(f"FAILED: {e}")
         log_line(f"FAILED  report for {day}: {e}")
-        sys.exit(1)
+        return False
     print(f"Sent to: {msg['To']}")
     log_line(f"OK  report for {day} sent to {msg['To']}")
+    return True
+
+
+def menu():
+    """The menu that opens when the exe is double-clicked."""
+    while True:
+        settings = mailer.load_settings()
+        print("\n==============================")
+        print("  Digital Eye - Daily Mail")
+        print("==============================")
+        print("Viewer    :", settings.get("viewerUrl") or "(not set)")
+        print("Recipients:", ", ".join(settings.get("recipients", [])) or "(not set)")
+        print("\n  1. Viewer setup   (address + password)")
+        print("  2. Outlook setup  (recipients)")
+        print("  3. Test mail      (opens in Outlook, sends nothing)")
+        print("  4. Send report now")
+        print("  5. Exit")
+        choice = input("Choice: ").strip()
+        if choice == "1":
+            ask_setup(with_mail=False)
+        elif choice == "2":
+            setup_outlook()
+        elif choice == "3":
+            run_report(pick_day(), show=True)
+        elif choice == "4":
+            day = pick_day()
+            to = ", ".join(settings.get("recipients", [])) or "(no recipients saved)"
+            print(f"\nAbout to SEND the report for {day}\nTo: {to}")
+            if input("Send? (y/n): ").strip().lower() in ("y", "yes"):
+                run_report(day)
+            else:
+                print("Cancelled, nothing sent.")
+        elif choice == "5":
+            return
+        else:
+            print("Please type 1, 2, 3, 4 or 5.")
+
+
+def main():
+    args_all = sys.argv[1:]
+    # double-click (no arguments, a real console window) -> menu.
+    # Task Scheduler runs with --run (or without a console), so it never waits for a key.
+    if "--menu" in args_all or (not args_all and sys.stdin is not None and sys.stdin.isatty()):
+        menu()
+        return
+    if "--setup-outlook" in args_all:
+        if setup_outlook():
+            print("Look first:  fetch_and_mail.exe 2026-11-30 --outlook-show   (opens the mail, sends nothing)")
+            print("Send:        fetch_and_mail.exe 2026-11-30")
+        return
+    if "--setup-viewer" in args_all:
+        ask_setup(with_mail=False)
+        return
+    if "--setup" in args_all:
+        ask_setup()
+        return
+
+    args = [a for a in args_all if not a.startswith("--")]
+    if "--today" in args_all:
+        day = datetime.now().strftime("%Y-%m-%d")
+    elif args:
+        day = args[0]
+    else:
+        day = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+
+    ok = run_report(day, dry="--dry-run" in args_all, show="--outlook-show" in args_all,
+                    force_outlook="--outlook" in args_all)
+    if not ok:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
