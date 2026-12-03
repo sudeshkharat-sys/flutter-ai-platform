@@ -933,7 +933,6 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       await controller.initialize();
       // Continuous autofocus + auto exposure, explicitly (not left to the platform default).
       try { await controller.setFocusMode(FocusMode.auto); } catch (_) {}
-      await CameraPrefs.focusOnRedBox(controller);
       try { await controller.setExposureMode(ExposureMode.auto); } catch (_) {}
       // "Always on" torch (double-tap on the torch button, shared with the VIN scan):
       // every camera that starts while it is active lights the torch by itself.
@@ -958,6 +957,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       }
       if (mounted) setState(() => _isCameraInitialized = true);
       _addLog('Camera initialized');
+      // Focus/exposure on the red box centre, started AFTER the preview is shown and not
+      // awaited: on some phones setFocusPoint takes seconds, and waiting for it here kept
+      // the screen white (spinner only) until it finished.
+      CameraPrefs.focusOnRedBox(controller);
       // Model load and camera init race in initState -- _startWatching()
       // may already have run (and had its _startImageStream() no-op
       // because _isCameraInitialized was still false at the time) before
@@ -3779,7 +3782,6 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       await controller.initialize();
       // Continuous autofocus + auto exposure, explicitly (not left to the platform default).
       try { await controller.setFocusMode(FocusMode.auto); } catch (_) {}
-      await CameraPrefs.focusOnRedBox(controller);
       try { await controller.setExposureMode(ExposureMode.auto); } catch (_) {}
       // "Always on" torch (double-tap on the torch button, shared with the VIN scan):
       // every camera that starts while it is active lights the torch by itself.
@@ -3804,6 +3806,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       }
       if (mounted) setState(() => _isCameraInitialized = true);
       _addLog('Camera initialized');
+      // Focus/exposure on the red box centre, started AFTER the preview is shown and not
+      // awaited: on some phones setFocusPoint takes seconds, and waiting for it here kept
+      // the screen white (spinner only) until it finished.
+      CameraPrefs.focusOnRedBox(controller);
       // Model load and camera init race in initState -- _startWatching()
       // may already have run (and had its _startImageStream() no-op
       // because _isCameraInitialized was still false at the time) before

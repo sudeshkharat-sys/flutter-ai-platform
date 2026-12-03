@@ -987,51 +987,95 @@ class ModelManager {
     String extractedText = '';
     try {
       final targets = _splitTargets(target);
-      // Encoded once here and reused by both passes below; the heavy
-      // preprocessing itself happens on a background isolate.
-      final croppedPng = Uint8List.fromList(img.encodePng(cropped));
-      final normalBytes = await compute(
-          _preprocessForOcrIsolate, {'cropPng': croppedPng, 'invert': false});
-      final normalText = await _ocrBytes(normalBytes, tempDir, 'normal');
-      final normalScore = _bestScore(_normalizeOcr(normalText), targets);
-      debugPrint('[OCR] normal="$normalText"($normalScore) target="$target"');
 
-      // The inverted pass exists for stickers/lighting where the normal
-      // threshold comes out wrong -- it costs another full upscale +
-      // per-tile-threshold + sharpen pass plus a second ML Kit round-trip,
-      // so skip it once the normal read already scores a strong match
-      // instead of always running both unconditionally.
-      if (normalScore >= 0.9) {
-        extractedText = normalText;
-      } else {
-        final invertBytes = await compute(
-            _preprocessForOcrIsolate, {'cropPng': croppedPng, 'invert': true});
-        final invertText = await _ocrBytes(invertBytes, tempDir, 'invert');
-        final invertScore = _bestScore(_normalizeOcr(invertText), targets);
-        debugPrint('[OCR] invert="$invertText"($invertScore) target="$target"');
-        // Pick the read with higher similarity; fall back to normal if both empty
-        extractedText = normalScore >= invertScore ? normalText : invertText;
-        if (extractedText.isEmpty) extractedText = normalText.isNotEmpty ? normalText : invertText;
-
-        // Text can be printed upside down or sideways. Only for classes set to
-        // the new 'contains' mode (so older apps behave exactly as before): if
-        // neither read is a good match yet, turn the crop 180, 90 and 270
-        // degrees and read it again; keep the best read. Runs only on a mismatch.
-        double bestScore = normalScore >= invertScore ? normalScore : invertScore;
-        for (final turn in (contains ? [180, 90, 270] : <int>[])) {
-          if (bestScore >= 0.9) break;
-          final turned = img.copyRotate(cropped, angle: turn);
-          final turnedPng = Uint8List.fromList(img.encodePng(turned));
-          final turnedBytes = await compute(
-              _preprocessForOcrIsolate, {'cropPng': turnedPng, 'invert': false});
-          final turnedText = await _ocrBytes(turnedBytes, tempDir, 'turn$turn');
-          final turnedScore = _bestScore(_normalizeOcr(turnedText), targets);
-          debugPrint('[OCR] turned $turn="$turnedText"($turnedScore) target="$target"');
-          if (turnedScore > bestScore) {
-            bestScore = turnedScore;
-            extractedText = turnedText;
+      // 'contains' mode only (Exact only keeps the old order below):
+      // 1) read the RAW crop first, like the country reader -- original colours,
+      //    a small margin around the box, no black-and-white step -- straight,
+      //    then turned 180, 90 and 270 degrees;
+      // 2) only if none of those match, run the black-and-white reads below.
+      double rawBest = 0;
+      String rawBestText = '';
+      bool rawDone = false;
+      if (contains) {
+        final int padX = (w * 0.08).round();
+        final int padY = (h * 0.08).round();
+        final int px = (x - padX).clamp(0, source.width - 1);
+        final int py = (y - padY).clamp(0, source.height - 1);
+        final int pw = (w + 2 * padX).clamp(1, source.width - px);
+        final int ph = (h + 2 * padY).clamp(1, source.height - py);
+        final rawCrop = img.copyCrop(source, x: px, y: py, width: pw, height: ph);
+        for (final turn in [0, 180, 90, 270]) {
+          final turned = turn == 0 ? rawCrop : img.copyRotate(rawCrop, angle: turn);
+          final rawText = await _ocrBytes(
+              Uint8List.fromList(img.encodePng(turned)), tempDir, 'raw$turn');
+          final normRaw = _normalizeOcr(rawText);
+          final rawScore = _bestScore(normRaw, targets);
+          debugPrint('[OCR] raw $turn="$rawText"($rawScore) target="$target"');
+          if (rawScore > rawBest || rawBestText.isEmpty) {
+            rawBest = rawScore;
+            rawBestText = rawText;
+          }
+          if (_matchesAnyTarget(normRaw, targets, contains: true)) {
+            rawBestText = rawText;
+            rawDone = true;
+            break;
           }
         }
+        extractedText = rawBestText;
+      }
+
+      if (!rawDone) {
+        // Encoded once here and reused by both passes below; the heavy
+        // preprocessing itself happens on a background isolate.
+        final croppedPng = Uint8List.fromList(img.encodePng(cropped));
+        final normalBytes = await compute(
+            _preprocessForOcrIsolate, {'cropPng': croppedPng, 'invert': false});
+        final normalText = await _ocrBytes(normalBytes, tempDir, 'normal');
+        final normalScore = _bestScore(_normalizeOcr(normalText), targets);
+        debugPrint('[OCR] normal="$normalText"($normalScore) target="$target"');
+
+        String procText;
+        double procBest;
+        // The inverted pass exists for stickers/lighting where the normal
+        // threshold comes out wrong -- it costs another full upscale +
+        // per-tile-threshold + sharpen pass plus a second ML Kit round-trip,
+        // so skip it once the normal read already scores a strong match
+        // instead of always running both unconditionally.
+        if (normalScore >= 0.9) {
+          procText = normalText;
+          procBest = normalScore;
+        } else {
+          final invertBytes = await compute(
+              _preprocessForOcrIsolate, {'cropPng': croppedPng, 'invert': true});
+          final invertText = await _ocrBytes(invertBytes, tempDir, 'invert');
+          final invertScore = _bestScore(_normalizeOcr(invertText), targets);
+          debugPrint('[OCR] invert="$invertText"($invertScore) target="$target"');
+          // Pick the read with higher similarity; fall back to normal if both empty
+          procText = normalScore >= invertScore ? normalText : invertText;
+          if (procText.isEmpty) procText = normalText.isNotEmpty ? normalText : invertText;
+          procBest = normalScore >= invertScore ? normalScore : invertScore;
+
+          // Last resort ('contains' mode only): the black-and-white crop turned
+          // 180, 90 and 270 degrees. Runs only when every read above failed.
+          for (final turn in (contains ? [180, 90, 270] : <int>[])) {
+            if (procBest >= 0.9) break;
+            final turned = img.copyRotate(cropped, angle: turn);
+            final turnedPng = Uint8List.fromList(img.encodePng(turned));
+            final turnedBytes = await compute(
+                _preprocessForOcrIsolate, {'cropPng': turnedPng, 'invert': false});
+            final turnedText = await _ocrBytes(turnedBytes, tempDir, 'turn$turn');
+            final turnedScore = _bestScore(_normalizeOcr(turnedText), targets);
+            debugPrint('[OCR] turned $turn="$turnedText"($turnedScore) target="$target"');
+            if (turnedScore > procBest) {
+              procBest = turnedScore;
+              procText = turnedText;
+            }
+          }
+        }
+        // Keep the better of the raw read (contains mode only) and the
+        // black-and-white read. Exact only has no raw read, so it always
+        // takes the black-and-white read, exactly as before.
+        if (!contains || procBest >= rawBest) extractedText = procText;
       }
     } finally {
       await tempDir.delete(recursive: true);
