@@ -62,7 +62,12 @@ def login(settings):
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     data = urllib.parse.urlencode({"password": settings["viewerPassword"]}).encode()
-    reply = opener.open(base + "/login", data=data, timeout=60)
+    print(f"Logging in to the viewer at {base} ...")
+    try:
+        reply = opener.open(base + "/login", data=data, timeout=20)
+    except (urllib.error.URLError, OSError) as e:
+        raise RuntimeError(f"Cannot reach the viewer at {base} ({e}). "
+                           "Check that the viewer PC is on, and open this address in a browser on this PC.")
     if "/login" in reply.geturl():          # the viewer sent us back to the login page
         raise RuntimeError("Viewer login failed (wrong password, or locked out for a minute).")
     return opener
