@@ -1073,7 +1073,9 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                     if (_capturedImageBytes == null)
                       Positioned.fill(
                         child: _isCameraInitialized && _cameraController != null
-                            ? _tapToFocus(CameraPreview(_cameraController!))
+                            // Centered (like the country check screen). Without Center the preview sits in
+                            // the top-left corner at its own aspect ratio, off the red guide box.
+                            ? Center(child: _tapToFocus(CameraPreview(_cameraController!)))
                             : const Center(
                                 child: CircularProgressIndicator(
                                     color: Color(0xFFDC143C))),
@@ -2670,7 +2672,9 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                     if (_capturedImageBytes == null)
                       Positioned.fill(
                         child: _isCameraInitialized && _cameraController != null
-                            ? _tapToFocus(CameraPreview(_cameraController!))
+                            // Centered (like the country check screen). Without Center the preview sits in
+                            // the top-left corner at its own aspect ratio, off the red guide box.
+                            ? Center(child: _tapToFocus(CameraPreview(_cameraController!)))
                             : const Center(
                                 child: CircularProgressIndicator(
                                     color: Color(0xFFDC143C))),
