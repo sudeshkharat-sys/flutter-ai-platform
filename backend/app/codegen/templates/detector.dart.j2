@@ -88,6 +88,15 @@ class ModelManager {
 {% endif %}{% endfor %}{% endfor %}
   };
 
+  /// Per-class match mode: 'exact' (the default -- the original rule, unchanged)
+  /// or 'contains' (new: OK if the read contains the expected text at any
+  /// length, extra letters are fine -- like the country finder).
+  static const Map<String, String> _classOcrMatchMode = {
+{% set seen_mode = namespace(keys=[]) %}{% for task in models_manifest %}{% for cls, cfg in (task.classOcrConfig or {}).items() %}{% if cfg.ocrEnabled and cls not in seen_mode.keys %}{% set seen_mode.keys = seen_mode.keys + [cls] %}
+    '{{ cls }}': '{{ cfg.ocrMatchMode | default("exact", true) }}',
+{% endif %}{% endfor %}{% endfor %}
+  };
+
   /// Classes configured to check their OCR read against whatever code was
   /// scanned to reach this inspection (the VIN/engine-serial/Chakan VIN from
   /// the Scan Type step), instead of one fixed _classOcrTargets string --
@@ -198,6 +207,55 @@ class ModelManager {
   /// Strip non-alphanumeric, uppercase, apply common OCR substitutions.
   static String _normalizeOcr(String s) =>
       s.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+  /// The expected text may list several allowed words, separated by | or a comma
+  /// (e.g. "Petrol | Diesel"). Returns them normalized; the read passes if it
+  /// matches ANY of them. A single word works exactly as before.
+  static List<String> _splitTargets(String target) {
+    final parts = target
+        .split(RegExp(r'[|,]'))
+        .map(_normalizeOcr)
+        .where((t) => t.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? [_normalizeOcr(target)] : parts;
+  }
+
+  /// Does the (normalized) read match this one (normalized) target?
+  /// Short targets (8 chars or less): the read must equal it or CONTAIN it.
+  /// Longer targets: allow about one wrong character (similarity 0.9).
+  /// contains = true (new mode): same rule as the country finder -- the read
+  /// passes if it contains the target; for targets of 6+ characters it also
+  /// tolerates one OCR slip (a wrong, missing or extra character, e.g.
+  /// INDONES1A). Otherwise the ORIGINAL rule, unchanged.
+  static bool _matchesOneTarget(String read, String target, {bool contains = false}) {
+    if (contains) {
+      if (target.isEmpty) return false;
+      if (read.contains(target)) return true;
+      if (target.length < 6) return false;
+      for (int i = 0; i < read.length; i++) {
+        for (final len in [target.length - 1, target.length, target.length + 1]) {
+          if (i + len > read.length) continue;
+          if (_levenshtein(read.substring(i, i + len), target) <= 1) return true;
+        }
+      }
+      return false;
+    }
+    if (target.length <= 8) return read == target || read.contains(target);
+    return _ocrSimilarity(read, target) >= 0.9;
+  }
+
+  static bool _matchesAnyTarget(String read, List<String> targets, {bool contains = false}) =>
+      targets.any((t) => _matchesOneTarget(read, t, contains: contains));
+
+  /// Best similarity of the read against any of the allowed targets.
+  static double _bestScore(String read, List<String> targets) {
+    double best = 0;
+    for (final t in targets) {
+      final score = _ocrSimilarity(read, t);
+      if (score > best) best = score;
+    }
+    return best;
+  }
 
   /// Levenshtein edit distance between two strings.
   static int _levenshtein(String a, String b) {
@@ -770,6 +828,7 @@ class ModelManager {
         (_scanTruthValue != null && _scanTruthValue!.isNotEmpty);
     final String target = useScanTruth ? _scanTruthValue! : (_classOcrTargets[det.className] ?? '');
     final String engine = _classOcrEngine[det.className] ?? 'mlkit';
+    final bool contains = (_classOcrMatchMode[det.className] ?? 'exact') == 'contains';
     if (engine != 'crnn' && target.isEmpty) return det;
 
     final int x = (det.bbox.left * source.width).round().clamp(0, source.width - 1);
@@ -850,7 +909,7 @@ class ModelManager {
       // predicted character with no match color (isOcrMatch stays null,
       // same as "not checked" everywhere else in the app).
       if (target.isNotEmpty) {
-        final normTarget = _normalizeOcr(target);
+        final normTarget = _splitTargets(target).first;   // per-character compare uses one word
         charBoxesForDisplay = [
           for (var i = 0; i < rawCharBoxes.length; i++)
             rawCharBoxes[i].copyWith(
@@ -895,11 +954,8 @@ class ModelManager {
         // No target configured -- just record what was read, no pass/fail.
         return det.copyWith(ocrText: crnnText, ocrCrnnText: crnnText, ocrCharBoxes: charBoxesForDisplay);
       }
-      final normTarget = _normalizeOcr(target);
       final normCrnn = _normalizeOcr(crnnText);
-      final crnnMatched = normTarget.length <= 8
-          ? normCrnn == normTarget || normCrnn.contains(normTarget)
-          : _ocrSimilarity(normCrnn, normTarget) >= 0.9;
+      final crnnMatched = _matchesAnyTarget(normCrnn, _splitTargets(target), contains: contains);
       debugPrint('[OCR][CRNN] read="$crnnText" target="$target" matched=$crnnMatched');
       if (crnnMatched) {
         return det.copyWith(ocrText: crnnText, isOcrMatch: true, ocrCrnnText: crnnText, ocrCharBoxes: charBoxesForDisplay);
@@ -930,14 +986,14 @@ class ModelManager {
     final tempDir = await Directory.systemTemp.createTemp('ocr_');
     String extractedText = '';
     try {
-      final normTarget = _normalizeOcr(target);
+      final targets = _splitTargets(target);
       // Encoded once here and reused by both passes below; the heavy
       // preprocessing itself happens on a background isolate.
       final croppedPng = Uint8List.fromList(img.encodePng(cropped));
       final normalBytes = await compute(
           _preprocessForOcrIsolate, {'cropPng': croppedPng, 'invert': false});
       final normalText = await _ocrBytes(normalBytes, tempDir, 'normal');
-      final normalScore = _ocrSimilarity(_normalizeOcr(normalText), normTarget);
+      final normalScore = _bestScore(_normalizeOcr(normalText), targets);
       debugPrint('[OCR] normal="$normalText"($normalScore) target="$target"');
 
       // The inverted pass exists for stickers/lighting where the normal
@@ -951,25 +1007,42 @@ class ModelManager {
         final invertBytes = await compute(
             _preprocessForOcrIsolate, {'cropPng': croppedPng, 'invert': true});
         final invertText = await _ocrBytes(invertBytes, tempDir, 'invert');
-        final invertScore = _ocrSimilarity(_normalizeOcr(invertText), normTarget);
+        final invertScore = _bestScore(_normalizeOcr(invertText), targets);
         debugPrint('[OCR] invert="$invertText"($invertScore) target="$target"');
         // Pick the read with higher similarity; fall back to normal if both empty
         extractedText = normalScore >= invertScore ? normalText : invertText;
         if (extractedText.isEmpty) extractedText = normalText.isNotEmpty ? normalText : invertText;
+
+        // Text can be printed upside down or sideways. Only for classes set to
+        // the new 'contains' mode (so older apps behave exactly as before): if
+        // neither read is a good match yet, turn the crop 180, 90 and 270
+        // degrees and read it again; keep the best read. Runs only on a mismatch.
+        double bestScore = normalScore >= invertScore ? normalScore : invertScore;
+        for (final turn in (contains ? [180, 90, 270] : <int>[])) {
+          if (bestScore >= 0.9) break;
+          final turned = img.copyRotate(cropped, angle: turn);
+          final turnedPng = Uint8List.fromList(img.encodePng(turned));
+          final turnedBytes = await compute(
+              _preprocessForOcrIsolate, {'cropPng': turnedPng, 'invert': false});
+          final turnedText = await _ocrBytes(turnedBytes, tempDir, 'turn$turn');
+          final turnedScore = _bestScore(_normalizeOcr(turnedText), targets);
+          debugPrint('[OCR] turned $turn="$turnedText"($turnedScore) target="$target"');
+          if (turnedScore > bestScore) {
+            bestScore = turnedScore;
+            extractedText = turnedText;
+          }
+        }
       }
     } finally {
       await tempDir.delete(recursive: true);
     }
 
     final normExtracted = _normalizeOcr(extractedText);
-    final normTarget = _normalizeOcr(target);
-    // For short labels (≤8 chars): exact match only — one char wrong = wrong variant.
-    // For longer labels (>8 chars): allow 1 char tolerance via Levenshtein.
-    final bool matched = normTarget.length <= 8
-        ? normExtracted == normTarget || normExtracted.contains(normTarget)
-        : _ocrSimilarity(normExtracted, normTarget) >= 0.9;
+    // Matches if the read equals or contains ANY allowed word (short words),
+    // or is within about one character of it (long words). See _matchesOneTarget.
+    final bool matched = _matchesAnyTarget(normExtracted, _splitTargets(target), contains: contains);
     debugPrint('[OCR] final="$extractedText" crnn="${crnnReadForReport ?? "(not run)"}" '
-        'normExtracted=$normExtracted normTarget=$normTarget matched=$matched');
+        'normExtracted=$normExtracted target="$target" matched=$matched');
     // crnnReadForReport is only set when the CRNN already ran and didn't
     // match the target (see the crnn branch above) -- ML Kit is a second
     // opinion on the same crop, not a more trustworthy engine, so it must

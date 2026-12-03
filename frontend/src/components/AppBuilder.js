@@ -1019,6 +1019,14 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
     setDefaultAIConfigs(newConfigs);
   };
 
+  const handleClassOcrMatchMode = (index, cls, mode) => {
+    const newConfigs = [...defaultAIConfigs];
+    const ocr = { ...(newConfigs[index].classOcrConfig || {}) };
+    ocr[cls] = { ...(ocr[cls] || {}), ocrMatchMode: mode };
+    newConfigs[index].classOcrConfig = ocr;
+    setDefaultAIConfigs(newConfigs);
+  };
+
   const handleClassOcrEngine = (index, cls, engine) => {
     const newConfigs = [...defaultAIConfigs];
     const ocr = { ...(newConfigs[index].classOcrConfig || {}) };
@@ -1197,6 +1205,14 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
     const newData = [...reviewData];
     const ocr = { ...(newData[rowIndex].selectedAIModels[aiIdx].classOcrConfig || {}) };
     ocr[cls] = { ...(ocr[cls] || {}), ocrTargetText: text };
+    newData[rowIndex].selectedAIModels[aiIdx].classOcrConfig = ocr;
+    setReviewData(newData);
+  };
+
+  const handleRowClassOcrMatchMode = (rowIndex, aiIdx, cls, mode) => {
+    const newData = [...reviewData];
+    const ocr = { ...(newData[rowIndex].selectedAIModels[aiIdx].classOcrConfig || {}) };
+    ocr[cls] = { ...(ocr[cls] || {}), ocrMatchMode: mode };
     newData[rowIndex].selectedAIModels[aiIdx].classOcrConfig = ocr;
     setReviewData(newData);
   };
@@ -1847,10 +1863,21 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                               {(ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
                                                 <input
                                                   style={{ ...inputStyle, padding: '3px 8px', fontSize: 11, width: 160 }}
-                                                  placeholder="Expected text (optional)"
+                                                  placeholder="Expected text, or several: Petrol | Diesel"
                                                   value={ocrCfg.ocrTargetText || ''}
                                                   onChange={e => handleClassOcrText(idx, c, e.target.value)}
                                                 />
+                                              )}
+                                              {(ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
+                                                <select
+                                                  style={{ ...miniSelectStyle, fontSize: 11 }}
+                                                  title="Exact only: the original rule (unchanged). Contains: OK if the read contains the text, at any length (extra letters are fine); also retries upside-down / sideways crops."
+                                                  value={ocrCfg.ocrMatchMode || 'exact'}
+                                                  onChange={e => handleClassOcrMatchMode(idx, c, e.target.value)}
+                                                >
+                                                  <option value="exact">Exact only</option>
+                                                  <option value="contains">Contains</option>
+                                                </select>
                                               )}
                                             </>
                                           )}
@@ -2080,10 +2107,21 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                 {(ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
                                                   <input
                                                     style={{ padding: '2px 6px', fontSize: 10, width: 110, borderRadius: 4, border: '1px solid #444', background: '#111', color: '#fff' }}
-                                                    placeholder="Expected text (optional)"
+                                                    placeholder="Petrol | Diesel"
                                                     value={ocrCfg.ocrTargetText || ''}
                                                     onChange={e => handleRowClassOcrText(rowIndex, aiIdx, c, e.target.value)}
                                                   />
+                                                )}
+                                                {(ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
+                                                  <select
+                                                    style={{ padding: '2px 6px', fontSize: 10, borderRadius: 4, border: '1px solid #444', background: '#111', color: '#fff' }}
+                                                    title="Exact only: the original rule (unchanged). Contains: OK if the read contains the text, at any length (extra letters are fine); also retries upside-down / sideways crops."
+                                                    value={ocrCfg.ocrMatchMode || 'exact'}
+                                                    onChange={e => handleRowClassOcrMatchMode(rowIndex, aiIdx, c, e.target.value)}
+                                                  >
+                                                    <option value="exact">Exact only</option>
+                                                    <option value="contains">Contains</option>
+                                                  </select>
                                                 )}
                                               </>
                                             )}
