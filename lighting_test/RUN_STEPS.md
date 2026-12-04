@@ -35,3 +35,9 @@ python lighting_test.py --images photos --out results --model models\best.pt --r
 - Open `results\<photo>_sheet.jpg`: all fixes side by side. Pick the one where black stays darker than gray in every photo.
 - Open `results\summary.csv`: what the model found in each fix.
 - Send me the sheets and the csv and I will tell you which fix to use.
+
+## Easy way: the window (no commands)
+Double click `run_ui.bat` (after the one time `pip install -r requirements.txt`).
+- Open photos: pick your photos, see all light fixes side by side. Back / Next moves between photos.
+- Choose model (.pt) + Run model: shows what the model finds on every fix.
+- Save this sheet: saves the side by side picture.
