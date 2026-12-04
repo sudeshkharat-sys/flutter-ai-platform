@@ -15,6 +15,13 @@ Versions made (all keep color except gray and bw):
     flat       background division: the blurred photo (= the light) is divided out
     flat_clahe flat first, then clahe (my first guess for the best one)
     retinex    multi scale retinex on the brightness channel
+  more black-and-white versions:
+    red_ch / green_ch / blue_ch   one colour channel as a gray picture
+    value      brightest of the three colours (HSV V)
+    lightness  the L (lightness) channel
+    gray_flat / gray_clahe / gray_flat_clahe   the gray picture with the same fixes
+    stretch    gray picture stretched from darkest 2 percent to brightest 2 percent
+    edges      only the outlines
 
 How to run (from this folder)
     python lighting_test.py --images my_photos --out results
@@ -38,7 +45,9 @@ import os
 import cv2
 import numpy as np
 
-METHODS = ["original", "gray", "bw", "gamma", "clahe", "flat", "flat_clahe", "retinex"]
+METHODS = ["original", "gray", "bw", "gamma", "clahe", "flat", "flat_clahe", "retinex",
+           "red_ch", "green_ch", "blue_ch", "value", "lightness",
+           "gray_flat", "gray_clahe", "gray_flat_clahe", "stretch", "edges"]
 
 
 # ---------- helpers: work on the brightness (L) channel so the colors stay ----------
@@ -113,6 +122,55 @@ def make_retinex(img):
     return join_lab(to_uint8(new_l), a, b)
 
 
+# ---------- more black-and-white (monochrome) versions ----------
+
+def gray_to_bgr(g):
+    return cv2.cvtColor(to_uint8(g), cv2.COLOR_GRAY2BGR)
+
+
+def make_channel(img, index):
+    # one colour channel as a gray picture (OpenCV order is B, G, R: 0 = blue, 1 = green, 2 = red)
+    return gray_to_bgr(img[:, :, index])
+
+
+def make_value(img):
+    # the brightest of the three colours at every pixel (HSV "value")
+    return gray_to_bgr(cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[:, :, 2])
+
+
+def make_lightness(img):
+    l, a, b = split_lab(img)
+    return gray_to_bgr(l)
+
+
+def make_gray_flat(img):
+    return make_flat(make_gray(img))
+
+
+def make_gray_clahe(img):
+    return make_clahe(make_gray(img))
+
+
+def make_gray_flat_clahe(img):
+    return make_clahe(make_flat(make_gray(img)))
+
+
+def make_stretch(img):
+    # gray picture stretched so the darkest 2 percent is black and the brightest 2 percent is white
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    low, high = np.percentile(gray, 2), np.percentile(gray, 98)
+    return gray_to_bgr((gray - low) / max(high - low, 1.0) * 255.0)
+
+
+def make_edges(img):
+    # only the outlines (where brightness changes), which a shadow or flash changes much less
+    gray = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1)
+    mag = cv2.magnitude(gx, gy)
+    return gray_to_bgr(mag / max(float(np.percentile(mag, 99)), 1.0) * 255.0)
+
+
 MAKERS = {
     "original": lambda img: img.copy(),
     "gray": make_gray,
@@ -122,6 +180,16 @@ MAKERS = {
     "flat": make_flat,
     "flat_clahe": make_flat_clahe,
     "retinex": make_retinex,
+    "red_ch": lambda img: make_channel(img, 2),
+    "green_ch": lambda img: make_channel(img, 1),
+    "blue_ch": lambda img: make_channel(img, 0),
+    "value": make_value,
+    "lightness": make_lightness,
+    "gray_flat": make_gray_flat,
+    "gray_clahe": make_gray_clahe,
+    "gray_flat_clahe": make_gray_flat_clahe,
+    "stretch": make_stretch,
+    "edges": make_edges,
 }
 
 

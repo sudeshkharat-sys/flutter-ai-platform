@@ -41,7 +41,7 @@ Double click `run_ui.bat` (after the one time `pip install -r requirements.txt`)
 - Open photos: pick photos from anywhere. Nothing is copied or saved.
 - Load model (optional): a .tflite (same as the phone app, also needs `pip install tensorflow`) or a .pt. Its class names fill the "Expected class" box. No model? Everything still works except "Check with model".
 - Strength slider: 0 = original, 100 = full fix.
-- Tab "Original vs Fix": original left, chosen fix right, a sideways row of all fixes below (click one).
+- Tab "Original vs Fix": original left, chosen fix right, a sideways row of all fixes below (slide with the < > buttons, the bar under it, or the mouse wheel; click one). The Strength slider is at the top.
 - (The "Compare 2 photos" tab is hidden for now; its code is still in the file.)
 - Tab "All fixes": every fix of one photo on one scrollable screen.
 

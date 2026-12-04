@@ -27,9 +27,9 @@ import cv2
 from lighting_test import METHODS, MAKERS, make_sheet
 
 MAX_SIDE = 1000          # big photos are shrunk first so the window cannot run out of memory
-BIG = (520, 400)         # size of the two big pictures (tab 1)
+BIG = (420, 300)         # size of the two big pictures (tab 1)
 SMALL = (285, 230)       # size of the four pictures (tab 2)
-THUMB = 150              # width of a picture in the row of fixes
+THUMB = 120              # width of a picture in the row of fixes
 DEFAULT_BOX = (0.3, 0.3, 0.7, 0.7)
 
 
@@ -148,7 +148,11 @@ class App:
         self.t1_fix_info.pack()
         tk.Button(self.tab1, text="Check both with model", command=self.check_tab1).pack()
 
-        tk.Label(self.tab1, text="Fixes - slide sideways, click one to see it above").pack(anchor="w", padx=8)
+        row = tk.Frame(self.tab1)
+        row.pack(fill="x", padx=8)
+        tk.Label(row, text="Fixes - slide sideways (arrows, the bar below, or the mouse wheel), click one to see it above").pack(side="left")
+        tk.Button(row, text=" > ", command=lambda: self.strip_canvas.xview_scroll(3, "units")).pack(side="right")
+        tk.Button(row, text=" < ", command=lambda: self.strip_canvas.xview_scroll(-3, "units")).pack(side="right", padx=4)
         strip_frame = tk.Frame(self.tab1)
         strip_frame.pack(fill="x", padx=8, pady=2)
         self.strip_canvas = tk.Canvas(strip_frame, height=THUMB + 50)
@@ -156,6 +160,7 @@ class App:
         self.strip_canvas.configure(xscrollcommand=self.strip_scroll.set)
         self.strip_canvas.pack(fill="x")
         self.strip_scroll.pack(fill="x")
+        self.strip_canvas.bind_all("<MouseWheel>", self.on_wheel)
         self.strip_inner = tk.Frame(self.strip_canvas)
         self.strip_canvas.create_window((0, 0), window=self.strip_inner, anchor="nw")
 
@@ -370,6 +375,11 @@ class App:
         if sel:
             self.on_method_changed(self.gap_tree.item(sel[0], "text"))
 
+    def on_wheel(self, event):
+        # mouse wheel slides the row of fixes (only on tab 1)
+        if self.tabs.select() == str(self.tab1):
+            self.strip_canvas.xview_scroll(-3 if event.delta > 0 else 3, "units")
+
     # ---------------- drawing ----------------
     def refresh(self):
         if not self.paths:
@@ -528,6 +538,6 @@ class App:
 
 if __name__ == "__main__":
     root = tk.Tk()
-    root.geometry("1250x800")
+    root.geometry("1250x700")
     App(root)
     root.mainloop()
