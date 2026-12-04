@@ -20,7 +20,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   CameraController? _controller;
   String _error = '';
   int _count = 0;
-  bool _saving = false;
+  bool _saving = false;      // true while the camera is taking a picture
+  bool _bursting = false;    // true while the shutter is held (fast continuous pictures)
   bool _flashOn = false;     // flash is OFF by default: flash is what changes black into gray
   bool _locked = false;      // exposure + focus locked, so every picture is lit the same way
   bool _blink = false;
@@ -94,31 +95,73 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     return '${t.year}${_two(t.month)}${_two(t.day)}_${_two(t.hour)}${_two(t.minute)}${_two(t.second)}_$ms';
   }
 
-  Future<void> _takePhoto() async {
+  /// Takes ONE picture. Returns false if the camera was not ready.
+  /// The saving into the folder runs in the background, so the next picture can start at once.
+  Future<bool> _shoot() async {
     final controller = _controller;
-    if (controller == null || !controller.value.isInitialized || _saving) return;
+    if (controller == null || !controller.value.isInitialized || _saving) return false;
     setState(() => _saving = true);
+    XFile shot;
     try {
-      final shot = await controller.takePicture();
-      final target = File('${widget.folderPath}/${widget.folderName}_${_stamp()}.jpg');
-      await File(shot.path).copy(target.path);
-      await File(shot.path).delete();
+      shot = await controller.takePicture();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not take picture: $e')));
+      }
+      return false;
+    }
+    if (mounted) setState(() => _saving = false);
+    _saveInBackground(shot.path);
+    return true;
+  }
+
+  Future<void> _saveInBackground(String tempPath) async {
+    final target = File('${widget.folderPath}/${widget.folderName}_${_stamp()}.jpg');
+    try {
+      try {
+        await File(tempPath).rename(target.path);
+      } catch (_) {
+        // rename does not work between different storage areas: copy then delete
+        await File(tempPath).copy(target.path);
+        await File(tempPath).delete();
+      }
       if (!mounted) return;
       setState(() {
         _lastFile = target;
-        _count = countPhotos(widget.folderPath);
-        _blink = true;
-      });
-      Future.delayed(const Duration(milliseconds: 120), () {
-        if (mounted) setState(() => _blink = false);
+        _count++;
       });
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: $e')));
       }
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
+  }
+
+  /// Tap = one picture.
+  Future<void> _takeOne() async {
+    final ok = await _shoot();
+    if (!ok || !mounted) return;
+    setState(() => _blink = true);
+    Future.delayed(const Duration(milliseconds: 120), () {
+      if (mounted) setState(() => _blink = false);
+    });
+  }
+
+  /// Hold = keep taking pictures until the finger is lifted.
+  Future<void> _startBurst() async {
+    if (_bursting) return;
+    setState(() => _bursting = true);
+    while (_bursting && mounted) {
+      final ok = await _shoot();
+      if (!ok) {
+        await Future.delayed(const Duration(milliseconds: 100)); // camera busy: wait a little
+      }
+    }
+  }
+
+  void _stopBurst() {
+    if (mounted) setState(() => _bursting = false);
   }
 
   Future<void> _deleteLast() async {
@@ -233,19 +276,29 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                     onPressed: _lastFile == null ? null : _deleteLast,
                   ),
                 ),
-                GestureDetector(
-                  onTap: _takePhoto,
-                  child: Container(
-                    width: 78,
-                    height: 78,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _saving ? Colors.grey : red,
-                      border: Border.all(color: Colors.white, width: 4),
+                Column(mainAxisSize: MainAxisSize.min, children: [
+                  GestureDetector(
+                    onTap: _takeOne,
+                    onLongPressStart: (_) => _startBurst(),
+                    onLongPressEnd: (_) => _stopBurst(),
+                    onLongPressCancel: _stopBurst,
+                    child: Container(
+                      width: _bursting ? 90 : 78,
+                      height: _bursting ? 90 : 78,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _bursting ? Colors.orange : red,
+                        border: Border.all(color: Colors.white, width: 4),
+                      ),
+                      child: Icon(_bursting ? Icons.burst_mode : Icons.photo_camera, color: Colors.white, size: 34),
                     ),
-                    child: const Icon(Icons.photo_camera, color: Colors.white, size: 34),
                   ),
-                ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _bursting ? 'FAST MODE...' : 'tap = 1   |   hold = fast',
+                    style: const TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                ]),
                 const SizedBox(width: 72),
               ]),
             ),

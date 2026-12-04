@@ -53,6 +53,16 @@ def main():
         write(mpath, x)
         print("manifest patched")
 
+    # The camera plugin also declares the storage permissions with a different maxSdkVersion.
+    # "tools:replace" tells Android to use OUR value (otherwise: "Manifest merger failed").
+    x = read(mpath)
+    if 'xmlns:tools=' not in x:
+        x = x.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
+    for perm in ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"):
+        pattern = r'(<uses-permission android:name="android\.permission\.%s")(?![^>]*tools:replace)' % perm
+        x = re.sub(pattern, r'\1 tools:replace="android:maxSdkVersion"', x, count=1)
+    write(mpath, x)
+
     # gradle: minSdk 24
     g = read(gradle)
     kts = gradle.endswith(".kts")

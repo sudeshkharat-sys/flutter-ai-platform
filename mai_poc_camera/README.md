@@ -3,7 +3,7 @@
 Small app to make a picture dataset. Red camera icon.
 
 1. Open the app. Pick a folder, or tap **New folder** and type a name (example `black_part`).
-2. The camera opens. Tap the red button: the picture is saved **only in that folder**.
+2. The camera opens. Tap the red button for one picture, or **hold it** for fast continuous pictures (lift your finger to stop). Pictures are saved **only in that folder**.
 3. Go back (arrow) to pick another folder.
 
 Pictures are saved in `/storage/emulated/0/MAI_POC_Camera/<folder>/` on the phone, named
@@ -19,5 +19,5 @@ First start: the app asks for "All files access" (Android 11 and newer). Switch 
 Build (Windows, same as camera_diag / camera_connector): double-click `build_apk.bat`, install
 `build\app\outputs\flutter-apk\app-release.apk` on the phone.
 
-Status: written without a Flutter SDK here, NOT compiled or run yet. Expect to fix build errors.
+Status: `flutter analyze lib` is clean (only a deprecation notice). Built into an APK on a PC once: the first build failed on a manifest conflict (fixed in setup_android.py). Not tested on a phone yet.
 Change the icon: `python tools/make_icon.py` (needs `pip install pillow`).
