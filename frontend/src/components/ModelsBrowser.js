@@ -40,8 +40,15 @@ export default function ModelLibrary() {
       const a = document.createElement('a');
       a.href = url; a.download = `${name.toLowerCase().replace(/ /g, '_')}_tflite.zip`;
       a.click(); URL.revokeObjectURL(url);
-    } catch {
-      alert('TFLite download failed.');
+    } catch (err) {
+      // the error body comes back as a blob: read it so the real reason is shown
+      let reason = err?.message || '';
+      try {
+        const text = await err?.response?.data?.text();
+        reason = JSON.parse(text).detail || text;
+      } catch { /* keep the message above */ }
+      const code = err?.response?.status ? ` (status ${err.response.status})` : '';
+      alert(`TFLite download failed${code}: ${reason}`);
     }
   };
 
