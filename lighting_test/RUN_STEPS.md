@@ -42,7 +42,7 @@ Double click `run_ui.bat` (after the one time `pip install -r requirements.txt`)
 - Load model (optional): a .tflite (same as the phone app, also needs `pip install tensorflow`) or a .pt. Its class names fill the "Expected class" box. No model? Everything still works except "Check with model".
 - Strength slider: 0 = original, 100 = full fix.
 - Tab "Original vs Fix": original left, chosen fix right, a sideways row of all fixes below (click one).
-- Tab "Compare 2 photos": pick two photos. The list says for every fix if the two photos look more different (BETTER), the same, or less different (WORSE). A red box marks the part compared (drag a new one if needed).
+- (The "Compare 2 photos" tab is hidden for now; its code is still in the file.)
 - Tab "All fixes": every fix of one photo on one scrollable screen.
 
 Download the .tflite + labels from the platform: Models page > "Download TFLite" (a zip).

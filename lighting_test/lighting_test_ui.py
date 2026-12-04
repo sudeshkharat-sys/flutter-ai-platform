@@ -89,7 +89,8 @@ class App:
         self.tab2 = tk.Frame(self.tabs)
         self.tab3 = tk.Frame(self.tabs)
         self.tabs.add(self.tab1, text="Original vs Fix")
-        self.tabs.add(self.tab2, text="Compare 2 photos")
+        # Compare 2 photos tab is hidden for now (work later). To show it again, uncomment the next line.
+        # self.tabs.add(self.tab2, text="Compare 2 photos")
         self.tabs.add(self.tab3, text="All fixes")
         self.build_tab1()
         self.build_tab2()
@@ -374,10 +375,10 @@ class App:
         if not self.paths:
             return
         try:
-            tab = self.tabs.index(self.tabs.select())
-            if tab == 0:
+            tab = self.tabs.select()
+            if tab == str(self.tab1):
                 self.draw_tab1()
-            elif tab == 1:
+            elif tab == str(self.tab2):
                 self.draw_tab2()
             else:
                 self.draw_tab3()
