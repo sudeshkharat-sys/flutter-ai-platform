@@ -266,18 +266,32 @@ class App:
         self.root.update()
         try:
             from ultralytics import YOLO
-            self.model = YOLO(path)
-            names = getattr(self.model, "names", {}) or {}
-            self.class_names = [str(v) for v in (names.values() if isinstance(names, dict) else names)]
-        except Exception as e:
+            self.model = YOLO(path, task="detect")
+            self.labels_file_names = []
+            if path.lower().endswith(".tflite"):
+                # a .tflite usually has no class names inside, and asking for them loads the model
+                # a second time (that can fail). Use labels.txt from the same folder instead.
+                labels = os.path.join(os.path.dirname(path), "labels.txt")
+                if os.path.exists(labels):
+                    with open(labels, encoding="utf-8") as f:
+                        self.class_names = [line.strip() for line in f if line.strip()]
+                    self.labels_file_names = list(self.class_names)
+                else:
+                    self.class_names = []
+            else:
+                names = getattr(self.model, "names", {}) or {}
+                self.class_names = [str(v) for v in (names.values() if isinstance(names, dict) else names)]
+        except Exception:
+            import traceback
             self.model = None
-            messagebox.showerror("Model error", str(e))
+            messagebox.showerror("Model error", traceback.format_exc()[-1500:])
             self.status.config(text="  Model not loaded")
             return
         self.set_class_values()
-        generic = all(n.lower().startswith("class") or n.isdigit() for n in self.class_names)
-        hint = "  -> no real class names inside: click 'Labels file' and pick labels.txt" if generic else ""
-        self.status.config(text="  Model: " + os.path.basename(path) + f" ({len(self.class_names)} classes)" + hint)
+        note = ""
+        if path.lower().endswith(".tflite") and not self.class_names:
+            note = "  -> no labels.txt next to it: click 'Labels file' and pick it"
+        self.status.config(text="  Model: " + os.path.basename(path) + f" ({len(self.class_names)} classes)" + note)
 
     def load_labels(self):
         path = filedialog.askopenfilename(title="Choose labels file", filetypes=[("Text", "*.txt"), ("All", "*.*")])
