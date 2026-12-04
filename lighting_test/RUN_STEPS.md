@@ -38,9 +38,11 @@ python lighting_test.py --images photos --out results --model models\best.pt --r
 
 ## Easy way: the window (no commands)
 Double click `run_ui.bat` (after the one time `pip install -r requirements.txt`).
-1. Choose model: your `.pt`, or the `.tflite` the phone uses (best, same as the app). A .tflite also needs `pip install tensorflow`.
-2. Open photos: the correct class comes from the FOLDER NAME (folder `black` = expected `black`), or type it in "Expected class".
-3. Run test: the table shows how many photos the model got right with each light fix.
-4. Click a photo and pick a version in "Show" to look at it (one big picture, fits the window).
+- Open photos: pick photos from anywhere. Nothing is copied or saved.
+- Load model (optional): a .tflite (same as the phone app, also needs `pip install tensorflow`) or a .pt. Its class names fill the "Expected class" box. No model? Everything still works except "Check with model".
+- Strength slider: 0 = original, 100 = full fix.
+- Tab "Original vs Fix": original left, chosen fix right, a sideways row of all fixes below (click one).
+- Tab "Black vs Gray": pick a black photo and a gray photo, drag a box on a part of each original. The table shows the brightness gap for every fix (bigger = easier to tell apart).
+- Tab "All fixes": every fix of one photo on one scrollable screen.
 
 Download the .tflite + labels from the platform: Models page > "Download TFLite" (a zip).
