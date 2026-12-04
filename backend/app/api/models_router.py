@@ -1,9 +1,11 @@
+import io
 import json
 import os
 import shutil
+import zipfile
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from app.connectors.state_db import StateDBConnector
 from app.queries import ModelAssetQueries
 from app.schemas.base import ModelAssetResponse, ModelAssetStatus
@@ -367,6 +369,31 @@ def download_pt(model_asset_id: str, db: StateDBConnector = Depends(get_db_conne
         asset["pt_path"],
         media_type="application/octet-stream",
         filename=filename,
+    )
+
+@router.get("/{model_asset_id}/download-tflite")
+def download_tflite(model_asset_id: str, db: StateDBConnector = Depends(get_db_connector)):
+    """Download the phone model (.tflite) and its labels.txt together in one zip."""
+    rows = db.execute_query(ModelAssetQueries.GET_MODEL_BY_ID, {"id": model_asset_id})
+    if not rows:
+        raise HTTPException(status_code=404, detail="Model asset not found")
+
+    asset = rows[0]
+    if not asset["tflite_path"] or not os.path.exists(asset["tflite_path"]):
+        raise HTTPException(status_code=404, detail="TFLite file not found on disk")
+
+    base = asset["vision_project_name"].lower().replace(" ", "_")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(asset["tflite_path"], f"{base}.tflite")
+        labels_path = asset.get("labels_path")
+        if labels_path and os.path.exists(labels_path):
+            z.write(labels_path, "labels.txt")
+    buffer.seek(0)
+    return StreamingResponse(
+        buffer,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{base}_tflite.zip"'},
     )
 
 @router.delete("/{model_asset_id}")

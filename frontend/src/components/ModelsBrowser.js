@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Brain, Trash2, Plus, CheckCircle2, Download, RefreshCw } from 'lucide-react';
-import { getModels, deleteModel, downloadModelPt, replaceModelPt, getModelStatus } from '../api';
+import { getModels, deleteModel, downloadModelPt, downloadModelTflite, replaceModelPt, getModelStatus } from '../api';
 import ConfirmModal from './ConfirmModal';
 import '../styles/ModelsBrowser.css';
 
@@ -30,6 +30,18 @@ export default function ModelLibrary() {
       a.click(); URL.revokeObjectURL(url);
     } catch {
       alert('PT download failed.');
+    }
+  };
+
+  const handleDownloadTflite = async (id, name) => {
+    try {
+      const r = await downloadModelTflite(id);
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `${name.toLowerCase().replace(/ /g, '_')}_tflite.zip`;
+      a.click(); URL.revokeObjectURL(url);
+    } catch {
+      alert('TFLite download failed.');
     }
   };
 
@@ -157,6 +169,10 @@ export default function ModelLibrary() {
                   <button className="btn-secondary" onClick={() => handleDownloadPt(model.id, model.vision_project_name)}>
                     <Download size={13} />
                     Download .pt
+                  </button>
+                  <button className="btn-secondary" onClick={() => handleDownloadTflite(model.id, model.vision_project_name)}>
+                    <Download size={13} />
+                    Download TFLite
                   </button>
                   <button className="btn-danger" onClick={() => handleDelete(model.id, model.vision_project_name)}>
                     <Trash2 size={13} />

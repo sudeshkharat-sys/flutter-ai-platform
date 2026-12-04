@@ -1,27 +1,48 @@
 """
-lighting_test_ui.py -- simple window for the lighting test. Double click run_ui.bat (or: python lighting_test_ui.py)
+lighting_test_ui.py -- window to test which light fix helps the model.   Start: run_ui.bat
 
-1. Click "Open photos" and pick one or more photos.
-2. You see the photo with every light fix side by side (Next / Back to move between photos).
-3. Optional: click "Choose model" (best.pt) and tick "Run model" to see what the model finds on each fix.
-4. "Save this sheet" saves the side by side picture.
+Steps in the window
+ 1. Choose model  : your .pt or the .tflite the phone app uses (best = the same .tflite as the app).
+ 2. Open photos   : pick photos. The correct class of each photo is taken from its FOLDER NAME
+                    (folder "black" -> expected class "black"), or type it in the box
+                    "Expected class" to use one class for all photos.
+ 3. Run test      : runs the model on the original and on every light fix and counts how many
+                    photos the model got right.
+ 4. Look at photos: pick a photo in the list and a version in the "Show" box.
 """
 
-import base64
 import os
+import queue
+import threading
+import base64
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 
 import cv2
 
-from lighting_test import METHODS, MAKERS, make_sheet, run_model
+from lighting_test import METHODS, MAKERS
 
-TILE_WIDTH = 330
+MAX_SIDE = 1280          # big photos are shrunk first so the window cannot run out of memory
+VIEW_W, VIEW_H = 900, 600
 
 
-def to_photo_image(img_bgr):
-    # tkinter can show a PNG without extra packages
-    ok, png = cv2.imencode(".png", img_bgr)
+def shrink(img):
+    h, w = img.shape[:2]
+    big = max(h, w)
+    if big > MAX_SIDE:
+        s = MAX_SIDE / big
+        img = cv2.resize(img, (int(w * s), int(h * s)))
+    return img
+
+
+def fit_to_view(img):
+    h, w = img.shape[:2]
+    s = min(VIEW_W / w, VIEW_H / h)
+    return cv2.resize(img, (max(1, int(w * s)), max(1, int(h * s))))
+
+
+def to_tk(img):
+    ok, png = cv2.imencode(".png", img)
     return tk.PhotoImage(data=base64.b64encode(png.tobytes()))
 
 
@@ -29,98 +50,182 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("Lighting test - black vs gray")
-        self.files = []
-        self.index = 0
         self.model_path = ""
         self.model = None
-        self.run_model_var = tk.BooleanVar(value=False)
-        self.sheet = None
-        self.photo_ref = None
+        self.photos = []          # list of dicts: path, expected, versions, results
+        self.messages = queue.Queue()
+        self.image_ref = None
 
         top = tk.Frame(root)
         top.pack(fill="x", padx=8, pady=6)
-        tk.Button(top, text="Open photos", command=self.open_photos).pack(side="left")
-        tk.Button(top, text="Choose model (.pt)", command=self.choose_model).pack(side="left", padx=6)
-        tk.Checkbutton(top, text="Run model", variable=self.run_model_var, command=self.show).pack(side="left")
-        tk.Button(top, text="Back", command=lambda: self.move(-1)).pack(side="left", padx=(20, 2))
-        tk.Button(top, text="Next", command=lambda: self.move(1)).pack(side="left")
-        tk.Button(top, text="Save this sheet", command=self.save_sheet).pack(side="left", padx=20)
+        tk.Button(top, text="1. Choose model", command=self.choose_model).pack(side="left")
+        tk.Button(top, text="2. Open photos", command=self.open_photos).pack(side="left", padx=6)
+        tk.Label(top, text="Expected class:").pack(side="left", padx=(12, 2))
+        self.expected_box = tk.Entry(top, width=14)
+        self.expected_box.pack(side="left")
+        tk.Label(top, text="(empty = folder name)").pack(side="left", padx=4)
+        self.run_button = tk.Button(top, text="3. Run test", command=self.run_test)
+        self.run_button.pack(side="left", padx=12)
 
-        self.status = tk.Label(root, text="Click 'Open photos' to start", anchor="w")
+        self.status = tk.Label(root, text="Choose a model and open photos", anchor="w")
         self.status.pack(fill="x", padx=8)
-        self.canvas_label = tk.Label(root)
-        self.canvas_label.pack(padx=8, pady=6)
+
+        body = tk.Frame(root)
+        body.pack(fill="both", expand=True, padx=8, pady=6)
+
+        left = tk.Frame(body)
+        left.pack(side="left", fill="y")
+        tk.Label(left, text="Score (photos correct)").pack(anchor="w")
+        self.score_tree = ttk.Treeview(left, columns=("right", "wrong", "none"), height=9)
+        self.score_tree.heading("#0", text="Fix")
+        self.score_tree.heading("right", text="Right")
+        self.score_tree.heading("wrong", text="Wrong")
+        self.score_tree.heading("none", text="Not found")
+        self.score_tree.column("#0", width=110)
+        for c in ("right", "wrong", "none"):
+            self.score_tree.column(c, width=70, anchor="center")
+        self.score_tree.pack(fill="x")
+
+        tk.Label(left, text="Photos (click one)").pack(anchor="w", pady=(10, 0))
+        self.photo_list = tk.Listbox(left, width=48, height=14, exportselection=False)
+        self.photo_list.pack(fill="both", expand=True)
+        self.photo_list.bind("<<ListboxSelect>>", lambda e: self.show_selected())
+
+        right = tk.Frame(body)
+        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        pick = tk.Frame(right)
+        pick.pack(fill="x")
+        tk.Label(pick, text="Show:").pack(side="left")
+        self.version_var = tk.StringVar(value="original")
+        self.version_box = ttk.Combobox(pick, textvariable=self.version_var, values=METHODS,
+                                        state="readonly", width=14)
+        self.version_box.pack(side="left", padx=4)
+        self.version_box.bind("<<ComboboxSelected>>", lambda e: self.show_selected())
+        self.info = tk.Label(right, text="", anchor="w", justify="left", wraplength=900)
+        self.info.pack(fill="x", pady=4)
+        self.image_label = tk.Label(right)
+        self.image_label.pack()
+
+        root.after(200, self.check_messages)
+
+    # ----- buttons -----
+    def choose_model(self):
+        path = filedialog.askopenfilename(title="Choose model", filetypes=[("Model", "*.pt *.tflite")])
+        if path:
+            self.model_path = path
+            self.model = None
+            self.status.config(text="Model: " + os.path.basename(path))
 
     def open_photos(self):
         paths = filedialog.askopenfilenames(
             title="Pick photos", filetypes=[("Images", "*.jpg *.jpeg *.png *.bmp")])
         if not paths:
             return
-        self.files = list(paths)
-        self.index = 0
-        self.show()
+        typed = self.expected_box.get().strip()
+        self.photos = []
+        self.photo_list.delete(0, "end")
+        for p in paths:
+            expected = typed or os.path.basename(os.path.dirname(p))
+            self.photos.append({"path": p, "expected": expected, "versions": None, "results": {}})
+            self.photo_list.insert("end", f"{os.path.basename(p)}   (expected: {expected})")
+        self.status.config(text=f"{len(self.photos)} photos loaded")
+        self.photo_list.selection_set(0)
+        self.show_selected()
 
-    def choose_model(self):
-        path = filedialog.askopenfilename(title="Pick YOLO model", filetypes=[("Model", "*.pt")])
-        if path:
-            self.model_path = path
-            self.model = None
-            self.run_model_var.set(True)
-            self.show()
-
-    def move(self, step):
-        if self.files:
-            self.index = (self.index + step) % len(self.files)
-            self.show()
-
-    def show(self):
-        if not self.files:
+    def run_test(self):
+        if not self.photos:
+            messagebox.showinfo("Photos", "Open photos first")
             return
-        path = self.files[self.index]
-        img = cv2.imread(path)
-        if img is None:
-            messagebox.showerror("Error", "Cannot read " + path)
+        if not self.model_path:
+            messagebox.showinfo("Model", "Choose a model first")
             return
-        use_model = self.run_model_var.get() and self.model_path
-        if use_model and self.model is None:
-            self.status.config(text="Loading model, please wait...")
-            self.root.update()
-            try:
+        self.run_button.config(state="disabled")
+        threading.Thread(target=self.work, daemon=True).start()
+
+    # ----- background work (so the window never freezes) -----
+    def work(self):
+        try:
+            if self.model is None:
+                self.messages.put(("status", "Loading model..."))
                 from ultralytics import YOLO
                 self.model = YOLO(self.model_path)
-            except Exception as e:
-                messagebox.showerror("Model error", str(e))
-                self.run_model_var.set(False)
-                use_model = False
-        self.status.config(text="Working...")
-        self.root.update()
-        items = []
-        lines = []
-        for method in METHODS:
-            version = MAKERS[method](img)
-            if use_model and self.model is not None:
-                version, found, count = run_model(self.model, version, 0.5)
-                lines.append(f"{method}: {count} found {found}")
-            items.append((method, version))
-        self.sheet = make_sheet(items, columns=4, tile_width=TILE_WIDTH)
-        self.photo_ref = to_photo_image(self.sheet)
-        self.canvas_label.config(image=self.photo_ref)
-        text = f"{self.index + 1}/{len(self.files)}  {os.path.basename(path)}"
-        if lines:
-            text += "   |   " + "  |  ".join(lines)
-        self.status.config(text=text, wraplength=1300, justify="left")
+            scores = {m: [0, 0, 0] for m in METHODS}     # right, wrong, not found
+            for i, photo in enumerate(self.photos):
+                self.messages.put(("status", f"Testing photo {i + 1} of {len(self.photos)}..."))
+                img = cv2.imread(photo["path"])
+                if img is None:
+                    continue
+                img = shrink(img)
+                photo["versions"] = {}
+                photo["results"] = {}
+                for method in METHODS:
+                    version = MAKERS[method](img)
+                    result = self.model(version, conf=0.5, verbose=False)[0]
+                    found = [result.names[int(b.cls)] for b in result.boxes]
+                    photo["versions"][method] = result.plot()
+                    photo["results"][method] = found
+                    expected = photo["expected"].lower()
+                    names = [f.lower() for f in found]
+                    if expected in names:
+                        scores[method][0] += 1
+                    elif names:
+                        scores[method][1] += 1
+                    else:
+                        scores[method][2] += 1
+            self.messages.put(("done", scores))
+        except Exception as e:
+            self.messages.put(("error", str(e)))
 
-    def save_sheet(self):
-        if self.sheet is None:
+    def check_messages(self):
+        try:
+            while True:
+                kind, data = self.messages.get_nowait()
+                if kind == "status":
+                    self.status.config(text=data)
+                elif kind == "error":
+                    self.status.config(text="Error")
+                    self.run_button.config(state="normal")
+                    messagebox.showerror("Error", data)
+                elif kind == "done":
+                    self.run_button.config(state="normal")
+                    self.fill_scores(data)
+                    self.status.config(text="Done. Pick a photo and a version to look at.")
+                    self.show_selected()
+        except queue.Empty:
+            pass
+        self.root.after(200, self.check_messages)
+
+    def fill_scores(self, scores):
+        for row in self.score_tree.get_children():
+            self.score_tree.delete(row)
+        total = len(self.photos)
+        for method in METHODS:
+            right, wrong, none = scores[method]
+            self.score_tree.insert("", "end", text=method, values=(f"{right}/{total}", wrong, none))
+
+    # ----- show one photo / one version -----
+    def show_selected(self):
+        sel = self.photo_list.curselection()
+        if not sel:
             return
-        name = os.path.splitext(os.path.basename(self.files[self.index]))[0] + "_sheet.jpg"
-        path = filedialog.asksaveasfilename(initialfile=name, defaultextension=".jpg")
-        if path:
-            cv2.imwrite(path, self.sheet)
-            messagebox.showinfo("Saved", path)
+        photo = self.photos[sel[0]]
+        method = self.version_var.get()
+        if photo["versions"] is not None:
+            img = photo["versions"][method]
+            found = ", ".join(photo["results"][method]) or "nothing"
+            self.info.config(text=f"{method}: model found {found}   |   expected: {photo['expected']}")
+        else:
+            img = cv2.imread(photo["path"])
+            if img is None:
+                return
+            img = MAKERS[method](shrink(img))
+            self.info.config(text=f"{method} (model not run yet)   |   expected: {photo['expected']}")
+        self.image_ref = to_tk(fit_to_view(img))
+        self.image_label.config(image=self.image_ref)
 
 
 if __name__ == "__main__":
     root = tk.Tk()
+    root.geometry("1300x760")
     App(root)
     root.mainloop()

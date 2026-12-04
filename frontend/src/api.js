@@ -76,6 +76,8 @@ export const replaceModelPt = (id, file) => {
 export const deleteModel = (id) => api.delete(`/models/${id}`);
 export const downloadModelPt = (id) =>
   api.get(`/models/${id}/download-pt`, { responseType: 'blob' });
+export const downloadModelTflite = (id) =>
+  api.get(`/models/${id}/download-tflite`, { responseType: 'blob' });
 
 
 export const getApps    = ()         => api.get('/apps');

@@ -38,6 +38,9 @@ python lighting_test.py --images photos --out results --model models\best.pt --r
 
 ## Easy way: the window (no commands)
 Double click `run_ui.bat` (after the one time `pip install -r requirements.txt`).
-- Open photos: pick your photos, see all light fixes side by side. Back / Next moves between photos.
-- Choose model (.pt) + Run model: shows what the model finds on every fix.
-- Save this sheet: saves the side by side picture.
+1. Choose model: your `.pt`, or the `.tflite` the phone uses (best, same as the app). A .tflite also needs `pip install tensorflow`.
+2. Open photos: the correct class comes from the FOLDER NAME (folder `black` = expected `black`), or type it in "Expected class".
+3. Run test: the table shows how many photos the model got right with each light fix.
+4. Click a photo and pick a version in "Show" to look at it (one big picture, fits the window).
+
+Download the .tflite + labels from the platform: Models page > "Download TFLite" (a zip).
