@@ -118,14 +118,21 @@
   padding-top: 16px;
   border-top: 1px solid var(--border);
   display: flex;
+  flex-wrap: wrap;          /* narrow cards: buttons go to the next line instead of being cut off */
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
 }
 
 .model-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.model-card-actions button {
+  white-space: nowrap;
 }
 
 .model-status-badge {
