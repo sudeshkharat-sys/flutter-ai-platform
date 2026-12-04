@@ -76,6 +76,7 @@ class App:
         self.expected = {}        # path -> expected class text
         self.model = None
         self.class_names = []
+        self.labels_file_names = []   # from labels.txt: used to name detections by index
         self.boxes = {"black": DEFAULT_BOX, "gray": DEFAULT_BOX}
         self.method = "flat"
         self.strength = 1.0
@@ -274,7 +275,9 @@ class App:
             self.status.config(text="  Model not loaded")
             return
         self.set_class_values()
-        self.status.config(text="  Model: " + os.path.basename(path) + f" ({len(self.class_names)} classes)")
+        generic = all(n.lower().startswith("class") or n.isdigit() for n in self.class_names)
+        hint = "  -> no real class names inside: click 'Labels file' and pick labels.txt" if generic else ""
+        self.status.config(text="  Model: " + os.path.basename(path) + f" ({len(self.class_names)} classes)" + hint)
 
     def load_labels(self):
         path = filedialog.askopenfilename(title="Choose labels file", filetypes=[("Text", "*.txt"), ("All", "*.*")])
@@ -282,6 +285,7 @@ class App:
             return
         with open(path, encoding="utf-8") as f:
             self.class_names = [line.strip() for line in f if line.strip()]
+        self.labels_file_names = list(self.class_names)
         self.set_class_values()
         self.status.config(text=f"  {len(self.class_names)} class names loaded")
 
@@ -319,7 +323,15 @@ class App:
 
     def detect(self, img):
         result = self.model(img, conf=0.5, verbose=False)[0]
-        return [(result.names[int(b.cls)], float(b.conf)) for b in result.boxes]
+        found = []
+        for b in result.boxes:
+            index = int(b.cls)
+            if index < len(self.labels_file_names):
+                name = self.labels_file_names[index]      # labels.txt wins (a .tflite often has no names)
+            else:
+                name = result.names[index]
+            found.append((name, float(b.conf)))
+        return found
 
     def verdict(self, img, expected):
         if self.model is None:
