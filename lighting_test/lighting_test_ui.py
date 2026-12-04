@@ -11,9 +11,9 @@ Top bar
 
 Tab 1  Original vs Fix : original on the left, the chosen fix on the right.
                          Under them a row of all fixes - slide it sideways and click one.
-Tab 2  Black vs Gray   : pick a black photo and a gray photo, drag a box on a part of each original.
-                         The table shows, for every fix, how far apart black and gray are.
-                         BIGGER gap = easier to tell apart. Look at the 4 pictures to confirm.
+Tab 2  Compare 2 photos: pick two photos (for example one that looks black, one that looks gray).
+                         The list says, for every fix, if the two photos look MORE different (better),
+                         the same, or LESS different (worse) than before.
 Tab 3  All fixes       : every fix of the photo on one scrollable screen.
 """
 
@@ -89,7 +89,7 @@ class App:
         self.tab2 = tk.Frame(self.tabs)
         self.tab3 = tk.Frame(self.tabs)
         self.tabs.add(self.tab1, text="Original vs Fix")
-        self.tabs.add(self.tab2, text="Black vs Gray")
+        self.tabs.add(self.tab2, text="Compare 2 photos")
         self.tabs.add(self.tab3, text="All fixes")
         self.build_tab1()
         self.build_tab2()
@@ -161,44 +161,29 @@ class App:
     def build_tab2(self):
         pick = tk.Frame(self.tab2)
         pick.pack(fill="x", pady=4)
-        tk.Label(pick, text="Black photo:").pack(side="left", padx=(8, 2))
+        tk.Label(pick, text="Photo 1:").pack(side="left", padx=(8, 2))
         self.black_var = tk.StringVar()
-        self.black_box = ttk.Combobox(pick, textvariable=self.black_var, state="readonly", width=24)
+        self.black_box = ttk.Combobox(pick, textvariable=self.black_var, state="readonly", width=26)
         self.black_box.pack(side="left")
         self.black_box.bind("<<ComboboxSelected>>", lambda e: self.refresh())
-        tk.Label(pick, text="Gray photo:").pack(side="left", padx=(14, 2))
+        tk.Label(pick, text="Photo 2:").pack(side="left", padx=(14, 2))
         self.gray_var = tk.StringVar()
-        self.gray_box = ttk.Combobox(pick, textvariable=self.gray_var, state="readonly", width=24)
+        self.gray_box = ttk.Combobox(pick, textvariable=self.gray_var, state="readonly", width=26)
         self.gray_box.pack(side="left")
         self.gray_box.bind("<<ComboboxSelected>>", lambda e: self.refresh())
-        tk.Label(pick, text="Fix:").pack(side="left", padx=(14, 2))
+        tk.Label(pick, text="Show fix:").pack(side="left", padx=(14, 2))
         self.t2_method_var = tk.StringVar(value=self.method)
         self.t2_method_box = ttk.Combobox(pick, textvariable=self.t2_method_var, values=METHODS,
                                           state="readonly", width=12)
         self.t2_method_box.pack(side="left")
         self.t2_method_box.bind("<<ComboboxSelected>>", lambda e: self.on_method_changed(self.t2_method_var.get()))
-        tk.Button(pick, text="Check with model", command=self.check_tab2).pack(side="left", padx=14)
-        pick2 = tk.Frame(self.tab2)
-        pick2.pack(fill="x", pady=2)
-        tk.Label(pick2, text="Black photo should be:").pack(side="left", padx=(8, 2))
-        self.black_exp_var = tk.StringVar()
-        self.black_exp_box = ttk.Combobox(pick2, textvariable=self.black_exp_var, width=14)
-        self.black_exp_box.pack(side="left")
-        self.black_exp_box.bind("<<ComboboxSelected>>", lambda e: self.on_expected_changed(self.black_var, self.black_exp_var))
-        self.black_exp_box.bind("<KeyRelease>", lambda e: self.on_expected_changed(self.black_var, self.black_exp_var))
-        tk.Label(pick2, text="Gray photo should be:").pack(side="left", padx=(14, 2))
-        self.gray_exp_var = tk.StringVar()
-        self.gray_exp_box = ttk.Combobox(pick2, textvariable=self.gray_exp_var, width=14)
-        self.gray_exp_box.pack(side="left")
-        self.gray_exp_box.bind("<<ComboboxSelected>>", lambda e: self.on_expected_changed(self.gray_var, self.gray_exp_var))
-        self.gray_exp_box.bind("<KeyRelease>", lambda e: self.on_expected_changed(self.gray_var, self.gray_exp_var))
-        tk.Label(self.tab2, text="Drag with the mouse on an ORIGINAL picture to choose the part to measure.").pack(anchor="w", padx=8)
+        tk.Label(self.tab2, text="The red box is the part that is compared (you can drag a new box on a left picture).").pack(anchor="w", padx=8)
 
         grid = tk.Frame(self.tab2)
         grid.pack(pady=4)
         self.t2 = {}
-        titles = [("black_orig", "BLACK - original"), ("black_fix", "BLACK - fix"),
-                  ("gray_orig", "GRAY - original"), ("gray_fix", "GRAY - fix")]
+        titles = [("black_orig", "PHOTO 1 - before"), ("black_fix", "PHOTO 1 - after fix"),
+                  ("gray_orig", "PHOTO 2 - before"), ("gray_fix", "PHOTO 2 - after fix")]
         for col, (key, title) in enumerate(titles):
             f = tk.Frame(grid)
             f.grid(row=0, column=col, padx=4)
@@ -214,16 +199,15 @@ class App:
                 canvas.bind("<B1-Motion>", lambda e, w=which, k=key: self.drag_move(e, w, k))
                 canvas.bind("<ButtonRelease-1>", lambda e, w=which, k=key: self.drag_end(e, w, k))
 
-        self.gap_label = tk.Label(self.tab2, text="", font=("Arial", 10, "bold"))
-        self.gap_label.pack(anchor="w", padx=8, pady=(6, 0))
-        self.gap_tree = ttk.Treeview(self.tab2, columns=("black", "gray", "gap"), height=8)
-        self.gap_tree.heading("#0", text="Fix")
-        self.gap_tree.heading("black", text="Black brightness")
-        self.gap_tree.heading("gray", text="Gray brightness")
-        self.gap_tree.heading("gap", text="Gap (gray - black)")
-        self.gap_tree.column("#0", width=120)
-        for c in ("black", "gray", "gap"):
-            self.gap_tree.column(c, width=210 if c == "gap" else 130, anchor="center")
+        self.gap_label = tk.Label(self.tab2, text="", font=("Arial", 12, "bold"), wraplength=1100, justify="left")
+        self.gap_label.pack(anchor="w", padx=8, pady=(8, 2))
+        self.gap_tree = ttk.Treeview(self.tab2, columns=("diff", "result"), height=8)
+        self.gap_tree.heading("#0", text="Fix (click one to see it above)")
+        self.gap_tree.heading("diff", text="How different the 2 photos look")
+        self.gap_tree.heading("result", text="Compared to before")
+        self.gap_tree.column("#0", width=220)
+        self.gap_tree.column("diff", width=230, anchor="center")
+        self.gap_tree.column("result", width=200, anchor="center")
         self.gap_tree.pack(anchor="w", padx=8)
         self.gap_tree.bind("<<TreeviewSelect>>", lambda e: self.on_gap_row())
 
@@ -304,7 +288,7 @@ class App:
         self.status.config(text=f"  {len(self.class_names)} class names loaded")
 
     def set_class_values(self):
-        for box in (self.expected_box, self.black_exp_box, self.gray_exp_box):
+        for box in (self.expected_box,):
             box["values"] = self.class_names
 
     # ---------------- helpers ----------------
@@ -457,60 +441,50 @@ class App:
         canvas.create_image(0, 0, image=self.refs[key], anchor="nw")
 
     def draw_tab2(self):
-        black = self.path_of(self.black_var.get())
-        gray = self.path_of(self.gray_var.get())
-        if not black or not gray:
+        photo1 = self.path_of(self.black_var.get())
+        photo2 = self.path_of(self.gray_var.get())
+        if not photo1 or not photo2:
             return
         method = self.method
         self.t2_method_var.set(method)
-        self.black_exp_var.set(self.expected.get(black, ""))
-        self.gray_exp_var.set(self.expected.get(gray, ""))
-        pairs = [("black", black), ("gray", gray)]
-        means = {}
-        for which, path in pairs:
+        for which, path in (("black", photo1), ("gray", photo2)):
             orig = self.get_image(path)
             fix = self.shown(path, method)
             box = self.boxes[which]
             self.show_on_canvas(which + "_orig", orig, box)
             self.show_on_canvas(which + "_fix", fix, box)
-            o = box_brightness(orig, box)
-            f = box_brightness(fix, box)
-            means[which] = (o, f)
-            self.t2[which + "_orig"]["info"].config(text=f"part brightness {o:.0f}")
-            self.t2[which + "_fix"]["info"].config(text=f"part brightness {f:.0f}")
-        gap_o = means["gray"][0] - means["black"][0]
-        gap_f = means["gray"][1] - means["black"][1]
-        self.gap_label.config(text=f"Gap gray - black:  original {gap_o:+.0f}   |   {method} {gap_f:+.0f}   (bigger = easier to tell apart)")
+            self.t2[which + "_orig"]["info"].config(text="")
+            self.t2[which + "_fix"]["info"].config(text="")
+
+        def difference(m):
+            a = box_brightness(self.shown(photo1, m), self.boxes["black"])
+            b = box_brightness(self.shown(photo2, m), self.boxes["gray"])
+            return abs(b - a)
+
+        before = difference("original")
+        results = []
+        for m in METHODS:
+            d = difference(m)
+            if d >= before + 8:
+                word = "BETTER"
+            elif d <= before - 8:
+                word = "WORSE"
+            else:
+                word = "same"
+            results.append((m, d, word))
+
+        candidates = [r for r in results if r[0] not in ("original", "bw")]
+        best = max(candidates, key=lambda r: r[1])
+        if best[1] >= before + 8:
+            self.gap_label.config(text=f"Best fix for these two photos: {best[0]}  (they look {best[1] - before:.0f} steps more different than before)")
+        else:
+            self.gap_label.config(text="No fix makes these two photos look more different. Try another pair of photos, or drag the red box onto the part.")
 
         for row in self.gap_tree.get_children():
             self.gap_tree.delete(row)
-        best = None
-        rows = []
-        for m in METHODS:
-            b = box_brightness(self.shown(black, m), self.boxes["black"])
-            g = box_brightness(self.shown(gray, m), self.boxes["gray"])
-            rows.append((m, b, g, g - b))
-            if m not in ("bw",) and (best is None or g - b > best[3]):
-                best = (m, b, g, g - b)
-        for m, b, g, gap in rows:
-            star = "  <- biggest gap" if best and m == best[0] else ""
-            self.gap_tree.insert("", "end", text=m, values=(f"{b:.0f}", f"{g:.0f}", f"{gap:+.0f}{star}"))
-
-    def check_tab2(self):
-        if self.model is None:
-            messagebox.showinfo("Model", "Load a model first (optional step, only needed for this button).")
-            return
-        black = self.path_of(self.black_var.get())
-        gray = self.path_of(self.gray_var.get())
-        if not black or not gray:
-            return
-        try:
-            for which, path in (("black", black), ("gray", gray)):
-                expected = self.expected.get(path, "")
-                self.t2[which + "_orig"]["info"].config(text=self.verdict(self.get_image(path), expected))
-                self.t2[which + "_fix"]["info"].config(text=self.verdict(self.shown(path, self.method), expected))
-        except Exception as e:
-            messagebox.showerror("Model error", str(e))
+        for m, d, word in results:
+            tag = "  <- best" if m == best[0] and best[1] >= before + 8 else ""
+            self.gap_tree.insert("", "end", text=m, values=(f"{d:.0f}", word + tag))
 
     def draw_tab3(self):
         path = self.current_path()
