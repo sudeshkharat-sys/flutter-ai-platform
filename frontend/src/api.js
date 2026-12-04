@@ -76,8 +76,8 @@ export const replaceModelPt = (id, file) => {
 export const deleteModel = (id) => api.delete(`/models/${id}`);
 export const downloadModelPt = (id) =>
   api.get(`/models/${id}/download-pt`, { responseType: 'blob' });
-export const downloadModelTflite = (id) =>
-  api.get(`/models/${id}/download-tflite`, { responseType: 'blob' });
+// Direct URL (same as the APK download): the browser downloads the zip itself.
+export const tfliteUrl = (id) => `${API_BASE}/models/${id}/download-tflite`;
 
 
 export const getApps    = ()         => api.get('/apps');

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Brain, Trash2, Plus, CheckCircle2, Download, RefreshCw } from 'lucide-react';
-import { getModels, deleteModel, downloadModelPt, downloadModelTflite, replaceModelPt, getModelStatus } from '../api';
+import { getModels, deleteModel, downloadModelPt, tfliteUrl, replaceModelPt, getModelStatus } from '../api';
 import ConfirmModal from './ConfirmModal';
 import '../styles/ModelsBrowser.css';
 
@@ -33,23 +33,15 @@ export default function ModelLibrary() {
     }
   };
 
-  const handleDownloadTflite = async (id, name) => {
-    try {
-      const r = await downloadModelTflite(id);
-      const url = URL.createObjectURL(r.data);
-      const a = document.createElement('a');
-      a.href = url; a.download = `${name.toLowerCase().replace(/ /g, '_')}_tflite.zip`;
-      a.click(); URL.revokeObjectURL(url);
-    } catch (err) {
-      // the error body comes back as a blob: read it so the real reason is shown
-      let reason = err?.message || '';
-      try {
-        const text = await err?.response?.data?.text();
-        reason = JSON.parse(text).detail || text;
-      } catch { /* keep the message above */ }
-      const code = err?.response?.status ? ` (status ${err.response.status})` : '';
-      alert(`TFLite download failed${code}: ${reason}`);
-    }
+  const handleDownloadTflite = (id, name) => {
+    // Plain browser download, same as the APK. If the server refuses, the
+    // browser's download list shows the failure; the backend log has the reason.
+    const a = document.createElement('a');
+    a.href = tfliteUrl(id);
+    a.download = `${name.toLowerCase().replace(/ /g, '_')}_tflite.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   };
 
   // Swap in an updated .pt for the SAME model: it keeps its id, so apps/tasks
