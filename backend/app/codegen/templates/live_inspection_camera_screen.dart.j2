@@ -1418,6 +1418,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     while (_watchActive && mounted) {
       await Future.delayed(_watchInterval);
       if (!_watchActive || !mounted) return;
+      // Waiting for TAP TO START: this loop must not run or capture.
+      if (_startPending) { _watchActive = false; return; }
       if (_isAnalyzing || _watching || _capturedImageBytes != null ||
           !_isModelLoaded || _cameraController == null || !_isCameraInitialized) {
         continue;
@@ -1593,6 +1595,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       _addLog("Capture blocked: analyzing=$_isAnalyzing modelReady=$_isModelLoaded");
       return;
     }
+    if (_startPending) { _watchActive = false; return; } // still waiting for TAP TO START
     _watchActive = false;
     setState(() => _isAnalyzing = true);
     try {
@@ -1991,6 +1994,11 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       if (!_results.containsKey(j)) { nextIdx = j; break; }
     }
     _addLog("Moving to Task ${nextIdx + 1}");
+    // Stop the old task's loop and timer so the next task waits for its tap.
+    _watchActive = false;
+    _watchDeadline = null;
+    _holdCount = 0;
+    _failCount = 0;
     setState(() {
       _currentIndex = nextIdx;
       _startPending = _tapToStart;
@@ -4247,6 +4255,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     while (_watchActive && mounted) {
       await Future.delayed(_watchInterval);
       if (!_watchActive || !mounted) return;
+      // Waiting for TAP TO START: this loop must not run or capture.
+      if (_startPending) { _watchActive = false; return; }
       if (_isAnalyzing || _watching || _capturedImageBytes != null ||
           !_isModelLoaded || _cameraController == null || !_isCameraInitialized) {
         continue;
@@ -4379,6 +4389,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       _addLog("Capture blocked: analyzing=$_isAnalyzing modelReady=$_isModelLoaded");
       return;
     }
+    if (_startPending) { _watchActive = false; return; } // still waiting for TAP TO START
     _watchActive = false;
     setState(() => _isAnalyzing = true);
     try {
@@ -4764,6 +4775,11 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       if (!_results.containsKey(j)) { nextIdx = j; break; }
     }
     _addLog("Moving to Task ${nextIdx + 1}");
+    // Stop the old task's loop and timer so the next task waits for its tap.
+    _watchActive = false;
+    _watchDeadline = null;
+    _holdCount = 0;
+    _failCount = 0;
     setState(() {
       _currentIndex = nextIdx;
       _startPending = _tapToStart;
