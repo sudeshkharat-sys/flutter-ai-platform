@@ -11,6 +11,7 @@ one tab per app: those tables, and below them the NOT OK results of that day.
 Usage:
     fetch_and_mail.exe                 (double-click: opens a menu - setup, test mail, send; asks the day)
     fetch_and_mail.exe --run           (no menu: mails YESTERDAY; this is what Task Scheduler runs)
+    fetch_and_mail.exe --review        (no menu: opens YESTERDAY's mail in Outlook, user checks it and clicks Send)
     python fetch_and_mail.py --setup-viewer   (step 1: only the viewer address + password, NO mail needed)
     python fetch_and_mail.py 2026-11-24 --dry-run   (step 1: shows the table, saves the Excel, sends nothing)
     python fetch_and_mail.py --setup     (step 2: viewer address + password, then mail settings)
@@ -250,7 +251,8 @@ def run_report(day, dry=False, show=False, force_outlook=False):
         if use_outlook:
             sent_to = send_via_outlook(msg, excel, logo, day, settings, show_only=show)
             if show:
-                print("The mail is open in Outlook. Nothing was sent. Close the window to finish.")
+                print("The mail is open in Outlook. Nothing was sent. Check it and click Send.")
+                log_line(f"OK  mail for {day} opened in Outlook for review (not sent yet)")
             else:
                 print(f"Sent through Outlook to: {', '.join(sent_to)}")
                 log_line(f"OK  report for {day} sent through Outlook to {', '.join(sent_to)}")
@@ -320,6 +322,8 @@ def main():
         return
 
     args = [a for a in args_all if not a.startswith("--")]
+    # --review: open the mail in Outlook so the user can check it and click Send
+    review = "--review" in args_all
     if "--today" in args_all:
         day = datetime.now().strftime("%Y-%m-%d")
     elif args:
@@ -327,7 +331,7 @@ def main():
     else:
         day = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
 
-    ok = run_report(day, dry="--dry-run" in args_all, show="--outlook-show" in args_all,
+    ok = run_report(day, dry="--dry-run" in args_all, show=review or "--outlook-show" in args_all,
                     force_outlook="--outlook" in args_all)
     if not ok:
         sys.exit(1)

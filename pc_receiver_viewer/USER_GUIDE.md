@@ -67,6 +67,13 @@ by the exe itself, so nobody edits that file by hand.
 
 The date is automatic: the exe uses the PC's clock and always mails **yesterday**.
 
+### Option B - the user checks the mail and clicks Send
+
+Same Task Scheduler setup, but use **Add arguments:** `--review`.
+At 08:00 Outlook opens a finished mail for yesterday (table, logo, Excel attached).
+**Nothing is sent by itself.** The user checks it and clicks **Send**.
+If they do not click Send, nothing goes out. The log line says "opened in Outlook for review".
+
 ---
 
 ## 4. Daily routine
