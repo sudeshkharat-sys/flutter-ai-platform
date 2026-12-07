@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'camera_screen.dart';
 import 'common.dart';
+import 'gallery_screen.dart';
 
 /// First screen: pick a folder or create a new one.
 class FolderScreen extends StatefulWidget {
@@ -63,6 +64,14 @@ class _FolderScreenState extends State<FolderScreen> {
       MaterialPageRoute(builder: (_) => CameraScreen(folderName: name, folderPath: path)),
     );
     _load(); // photo counts may have changed
+  }
+
+  Future<void> _openGallery(String name, String path) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => GalleryScreen(folderName: name, folderPath: path)),
+    );
+    _load(); // pictures may have been deleted
   }
 
   Future<void> _newFolder() async {
@@ -165,7 +174,14 @@ class _FolderScreenState extends State<FolderScreen> {
                       subtitle: Text(
                         '${folder.photos} pictures${folder.name == _lastFolder ? '   (last used)' : ''}',
                       ),
-                      trailing: Icon(Icons.photo_camera, color: red),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        IconButton(
+                          tooltip: 'See pictures',
+                          icon: Icon(Icons.visibility, color: red, size: 28),
+                          onPressed: () => _openGallery(folder.name, folder.path),
+                        ),
+                        Icon(Icons.photo_camera, color: red),
+                      ]),
                       onTap: () => _openCamera(folder.name, folder.path),
                     ),
                   const SizedBox(height: 80),

@@ -4,14 +4,15 @@ Small app to make a picture dataset. Red camera icon.
 
 1. Open the app. Pick a folder, or tap **New folder** and type a name (example `black_part`).
 2. The camera opens. Tap the red button for one picture, or **hold it** for fast continuous pictures (lift your finger to stop). Pictures are saved **only in that folder**.
-3. Go back (arrow) to pick another folder.
+3. On the folder list, the **eye icon** opens the pictures of that folder inside the app: tap = big view (swipe, bin deletes for good), long press = select many and delete.
+4. Go back (arrow) to pick another folder.
 
 Pictures are saved in `/storage/emulated/0/MAI_POC_Camera/<folder>/` on the phone, named
 `<folder>_<date>_<time>.jpg`. Copy them to the PC with a USB cable (File Transfer mode) or any file manager.
 
 Buttons on the camera screen
 - lock icon (top): locks exposure and focus, so all pictures are lit the same way
-- black/white icon (top): flat filter. When it is yellow, each picture also saves `<name>_flat.jpg` (light evened out, same as `flat` in lighting_test). The original stays.
+- filter strip (bottom, above the red button): **Normal** or **Flat**. With Flat, each picture also saves `<name>_flat.jpg` (light evened out, same as `flat` in lighting_test). The original stays.
 - flash icon (top): flash is OFF by default (flash is what makes black look gray)
 - undo icon (bottom left): deletes the last picture you took
 

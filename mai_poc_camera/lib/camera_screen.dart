@@ -284,11 +284,6 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                 onPressed: _toggleLock,
               ),
               IconButton(
-                tooltip: 'Flat filter: also save a flat copy',
-                icon: Icon(Icons.filter_b_and_w, color: _flatOn ? Colors.yellowAccent : Colors.white),
-                onPressed: () => setState(() => _flatOn = !_flatOn),
-              ),
-              IconButton(
                 tooltip: 'Flash',
                 icon: Icon(_flashOn ? Icons.flash_on : Icons.flash_off, color: _flashOn ? Colors.yellowAccent : Colors.white),
                 onPressed: _toggleFlash,
@@ -302,8 +297,23 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
           child: SafeArea(
             child: Container(
               color: Colors.black54,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+              // filter strip, like a normal camera app: pick the filter just above the shutter
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (final f in const ['Normal', 'Flat'])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: ChoiceChip(
+                      label: Text(f),
+                      selected: _flatOn == (f == 'Flat'),
+                      selectedColor: Colors.yellowAccent,
+                      onSelected: (_) => setState(() => _flatOn = f == 'Flat'),
+                    ),
+                  ),
+              ]),
+              const SizedBox(height: 8),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 SizedBox(
                   width: 72,
                   child: IconButton(
@@ -336,6 +346,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                   ),
                 ]),
                 const SizedBox(width: 72),
+              ]),
               ]),
             ),
           ),
