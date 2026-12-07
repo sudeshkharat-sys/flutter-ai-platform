@@ -11,6 +11,7 @@ one tab per app: those tables, and below them the NOT OK results of that day.
 Usage:
     fetch_and_mail.exe                 (double-click: opens a menu - setup, test mail, send; asks the day)
     fetch_and_mail.exe --run           (no menu: mails YESTERDAY; this is what Task Scheduler runs)
+    fetch_and_mail.exe review          (same as --review; the dashes are not needed)
     fetch_and_mail.exe --review        (no menu: opens YESTERDAY's mail in Outlook, user checks it and clicks Send)
     python fetch_and_mail.py --setup-viewer   (step 1: only the viewer address + password, NO mail needed)
     python fetch_and_mail.py 2026-11-24 --dry-run   (step 1: shows the table, saves the Excel, sends nothing)
@@ -321,9 +322,9 @@ def main():
         ask_setup()
         return
 
-    args = [a for a in args_all if not a.startswith("--")]
-    # --review: open the mail in Outlook so the user can check it and click Send
-    review = "--review" in args_all
+    # review (or --review): open the mail in Outlook so the user can check it and click Send
+    review = "--review" in args_all or "review" in [a.lower() for a in args_all]
+    args = [a for a in args_all if not a.startswith("--") and a.lower() != "review"]
     if "--today" in args_all:
         day = datetime.now().strftime("%Y-%m-%d")
     elif args:
