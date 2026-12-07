@@ -25,6 +25,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _flashOn = false;     // flash is OFF by default: flash is what changes black into gray
   bool _locked = false;      // exposure + focus locked, so every picture is lit the same way
   bool _blink = false;
+  int _failsInRow = 0;       // pictures that failed one after another (burst stops after 3)
   File? _lastFile;
 
   @override
@@ -103,14 +104,20 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     setState(() => _saving = true);
     XFile shot;
     try {
-      shot = await controller.takePicture();
+      // time limit: with flash the camera can hang, so we do not wait forever
+      shot = await controller.takePicture().timeout(const Duration(seconds: 6));
     } catch (e) {
+      _failsInRow++;
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not take picture: $e')));
+        // show the message once, not for every failed picture of a burst
+        if (_failsInRow == 1) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not take picture: $e')));
+        }
       }
       return false;
     }
+    _failsInRow = 0;
     if (mounted) setState(() => _saving = false);
     _saveInBackground(shot.path);
     return true;
@@ -155,9 +162,11 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     while (_bursting && mounted) {
       final ok = await _shoot();
       if (!ok) {
+        if (_failsInRow >= 3) break; // camera keeps failing: stop instead of looping forever
         await Future.delayed(const Duration(milliseconds: 100)); // camera busy: wait a little
       }
     }
+    if (mounted) setState(() => _bursting = false);
   }
 
   void _stopBurst() {
@@ -185,6 +194,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     try {
       await controller.setFlashMode(next ? FlashMode.always : FlashMode.off);
       setState(() => _flashOn = next);
+      if (_locked) await _applyLock(true); // lock rule depends on flash, so apply it again
     } catch (_) {}
   }
 
@@ -192,7 +202,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     final controller = _controller;
     if (controller == null) return;
     try {
-      await controller.setExposureMode(lock ? ExposureMode.locked : ExposureMode.auto);
+      // With flash ON the exposure must stay auto: the camera needs it to fire the flash
+      // for every picture. If it is locked, the pictures after the first one fail.
+      final lockExposure = lock && !_flashOn;
+      await controller.setExposureMode(lockExposure ? ExposureMode.locked : ExposureMode.auto);
       await controller.setFocusMode(lock ? FocusMode.locked : FocusMode.auto);
     } catch (_) {}
   }
@@ -248,7 +261,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                 ]),
               ),
               IconButton(
-                tooltip: 'Lock exposure and focus',
+                tooltip: 'Lock focus (and exposure when flash is off)',
                 icon: Icon(_locked ? Icons.lock : Icons.lock_open, color: _locked ? Colors.yellowAccent : Colors.white),
                 onPressed: _toggleLock,
               ),
