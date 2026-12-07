@@ -180,6 +180,7 @@ class _FolderScreenState extends State<FolderScreen> {
                           icon: Icon(Icons.visibility, color: red, size: 28),
                           onPressed: () => _openGallery(folder.name, folder.path),
                         ),
+                        const SizedBox(width: 24), // gap so the eye and camera icons are not touched by mistake
                         Icon(Icons.photo_camera, color: red),
                       ]),
                       onTap: () => _openCamera(folder.name, folder.path),
