@@ -324,6 +324,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       _addLog("TFLite: ${task['tflite_path']}");
       ModelManager.cpuThreads = await CameraPrefs.getThreads();
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
+      ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
 {% if ocr_enabled %}
       // Whatever code was scanned to reach this inspection (VIN/engine
       // serial/Chakan VIN) -- used as the OCR target for any mandatory
@@ -1904,6 +1905,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       _addLog("TFLite: ${task['tflite_path']}");
       ModelManager.cpuThreads = await CameraPrefs.getThreads();
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
+      ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
 {% if ocr_enabled %}
       // Whatever code was scanned to reach this inspection (VIN/engine
       // serial/Chakan VIN) -- used as the OCR target for any mandatory

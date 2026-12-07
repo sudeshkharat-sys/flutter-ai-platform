@@ -41,7 +41,7 @@ int countPhotos(String folderPath) {
   if (!dir.existsSync()) return 0;
   var count = 0;
   for (final item in dir.listSync()) {
-    if (item is File && item.path.toLowerCase().endsWith('.jpg')) count++;
+    if (item is File && item.path.toLowerCase().endsWith('.jpg') && !item.path.endsWith('_flat.jpg')) count++;
   }
   return count;
 }

@@ -78,7 +78,7 @@ function carryOverClassRules(task, newModel) {
   task.classOcrConfig = cfg;
 }
 
-const taskSig = (t) => `${t.modelId}|${t.instruction || ''}|${[...(t.mandatoryClasses || [])].sort().join(',')}|${[...(t.ignoredClasses || [])].sort().join(',')}|${t.class || ''}`;
+const taskSig = (t) => `${t.modelId}|${t.instruction || ''}|${t.lightFilter || 'none'}|${[...(t.mandatoryClasses || [])].sort().join(',')}|${[...(t.ignoredClasses || [])].sort().join(',')}|${t.class || ''}`;
 let _uidSeq = 0;
 const newUid = () => `t${Date.now().toString(36)}${(_uidSeq++).toString(36)}`;
 
@@ -741,7 +741,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
     };
   }, [showDropdown, showEngineDropdown]);
 
-  const [defaultAIConfigs, setDefaultAIConfigs] = useState([{ _uid: newUid(), modelId: '', class: '', mandatoryClasses: [], ignoredClasses: [], classOcrConfig: {}, instruction: '' }]);
+  const [defaultAIConfigs, setDefaultAIConfigs] = useState([{ _uid: newUid(), modelId: '', class: '', mandatoryClasses: [], ignoredClasses: [], classOcrConfig: {}, instruction: '', lightFilter: 'none' }]);
 
   const [isReviewing, setIsReviewing] = useState(startAtReview);
   const [reviewData, setReviewData] = useState([]); 
@@ -815,6 +815,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
             ignoredClasses: t.ignoredClasses || [],
             classOcrConfig: t.classOcrConfig || {},
             instruction: t.instruction || t.taskName || '',
+            lightFilter: t.lightFilter || 'none',
             referenceImage: t.referenceImage || null,
           });
           return acc;
@@ -892,7 +893,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
   };
 
   const handleAddDefaultAI = () => {
-    setDefaultAIConfigs([...defaultAIConfigs, { _uid: newUid(), modelId: '', class: '', mandatoryClasses: [], ignoredClasses: [], classOcrConfig: {}, instruction: '' }]);
+    setDefaultAIConfigs([...defaultAIConfigs, { _uid: newUid(), modelId: '', class: '', mandatoryClasses: [], ignoredClasses: [], classOcrConfig: {}, instruction: '', lightFilter: 'none' }]);
   };
 
   const handleRemoveDefaultAI = (index) => {
@@ -1319,6 +1320,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
             labelsPath: model.labels_path,
             vehicleCode: row.model_code,
             instruction: ai.instruction,
+            lightFilter: ai.lightFilter || 'none',
             referenceImage: ai.referenceImage || null,
           });
         }
@@ -1942,6 +1944,12 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                           onChange={(e) => handleUpdateDefaultAI(idx, 'instruction', e.target.value)} 
                           placeholder="e.g. Please click the rear wheel" 
                         />
+                        <label style={{ ...labelStyle, marginTop: 8 }}>Light filter</label>
+                        <select style={{ ...inputStyle, marginBottom: 0 }} value={config.lightFilter || 'none'}
+                          onChange={(e) => handleUpdateDefaultAI(idx, 'lightFilter', e.target.value)}>
+                          <option value="none">None</option>
+                          <option value="flat">Flat (evens out dark / bright patches)</option>
+                        </select>
                       </div>
                     </div>
                   ))}
@@ -2182,6 +2190,11 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                   onChange={(e) => handleUpdateRowAI(rowIndex, aiIdx, 'instruction', e.target.value)}
                                   placeholder="e.g. Check front left..."
                                 />
+                                <select style={{ ...miniSelectStyle, width: '100%', marginTop: 4 }} value={ai.lightFilter || 'none'}
+                                  onChange={(e) => handleUpdateRowAI(rowIndex, aiIdx, 'lightFilter', e.target.value)}>
+                                  <option value="none">Light filter: none</option>
+                                  <option value="flat">Light filter: flat</option>
+                                </select>
                               </div>
                               <div style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                 <label

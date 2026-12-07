@@ -11,6 +11,7 @@ Pictures are saved in `/storage/emulated/0/MAI_POC_Camera/<folder>/` on the phon
 
 Buttons on the camera screen
 - lock icon (top): locks exposure and focus, so all pictures are lit the same way
+- black/white icon (top): flat filter. When it is yellow, each picture also saves `<name>_flat.jpg` (light evened out, same as `flat` in lighting_test). The original stays.
 - flash icon (top): flash is OFF by default (flash is what makes black look gray)
 - undo icon (bottom left): deletes the last picture you took
 

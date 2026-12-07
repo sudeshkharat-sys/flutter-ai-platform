@@ -768,6 +768,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       _addLog("Loading Task: ${task['name']}");
       await _applySavedThreads();
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
+      ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
       if (mounted) {
         setState(() {
           _isLoadingModel = false;
@@ -1162,6 +1163,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       _addLog("Simultaneous scan: loading shared model for ${widget.tasks.length} tasks");
       await _applySavedThreads();
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
+      ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
       if (mounted) {
         setState(() {
           _isLoadingModel = false;
@@ -3625,6 +3627,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       final task = widget.tasks[_currentIndex];
       _addLog("Loading Task: ${task['name']}");
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
+      ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
       if (mounted) {
         setState(() {
           _isLoadingModel = false;
@@ -4018,6 +4021,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       final task = widget.tasks[0];
       _addLog("Simultaneous scan: loading shared model for ${widget.tasks.length} tasks");
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
+      ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
       if (mounted) {
         setState(() {
           _isLoadingModel = false;

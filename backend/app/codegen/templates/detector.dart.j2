@@ -1109,6 +1109,40 @@ class ModelManager {
   /// need cores too). Set from the live screen (remembered via CameraPrefs) to compare 2 / 4 / 6.
   static int cpuThreads = 0;
 
+  /// Light filter of the current task (set from the task's builder setting): 'none' or 'flat'.
+  static String lightFilter = 'none';
+
+  /// "flat" light filter (same idea as lighting_test.py make_flat): the very blurred photo
+  /// is the light, so we divide the light out. Dark and bright patches become even.
+  static img.Image applyFlatFilter(img.Image src) {
+    // work on a smaller copy (max 1024 px): fast, and the model resizes to 640 anyway
+    img.Image s = src;
+    if (src.width > 1024 || src.height > 1024) {
+      s = src.width >= src.height
+          ? img.copyResize(src, width: 1024)
+          : img.copyResize(src, height: 1024);
+    }
+    // the light = tiny blurred copy, made big again
+    final small = s.width >= s.height ? img.copyResize(s, width: 32) : img.copyResize(s, height: 32);
+    final blurred = img.gaussianBlur(small, radius: 5);
+    double sum = 0;
+    for (final p in blurred) {
+      sum += img.getLuminance(p);
+    }
+    final mean = sum / (blurred.width * blurred.height);
+    final light = img.copyResize(blurred,
+        width: s.width, height: s.height, interpolation: img.Interpolation.linear);
+    for (final p in s) {
+      final l = img.getLuminance(light.getPixel(p.x, p.y));
+      final factor = mean / (l < 1 ? 1 : l);
+      p.r = (p.r * factor).clamp(0, 255);
+      p.g = (p.g * factor).clamp(0, 255);
+      p.b = (p.b * factor).clamp(0, 255);
+    }
+    return s;
+  }
+
+
   static int effectiveThreads() {
     final int cores = Platform.numberOfProcessors < 1 ? 1 : Platform.numberOfProcessors;
     if (cpuThreads > 0) return cpuThreads > cores ? cores : cpuThreads;
@@ -1305,7 +1339,11 @@ class ModelManager {
     // slower encode (and much larger byte array to copy into the isolate)
     // buys nothing. Callers normally pass orientedPngBytes so this fallback
     // rarely runs at all.
-    final pngBytes = orientedPngBytes ?? Uint8List.fromList(img.encodeJpg(orientedImage, quality: 92));
+    // Light filter: only the picture given to the model is filtered; OCR below keeps the original.
+    final bool useFlat = lightFilter == 'flat';
+    final pngBytes = useFlat
+        ? Uint8List.fromList(img.encodeJpg(applyFlatFilter(orientedImage), quality: 92))
+        : (orientedPngBytes ?? Uint8List.fromList(img.encodeJpg(orientedImage, quality: 92)));
     final detections = await compute(_runInferencePng, {
       'pngBytes': pngBytes,
       'interpreter_address': _interpreter!.address,
@@ -1345,6 +1383,12 @@ class ModelManager {
   /// available. Decodes + EXIF-corrects internally before inference.
   Future<List<DetectionResult>> predictBytes(Uint8List bytes) async {
     if (!_isLoaded || _interpreter == null) return [];
+
+    if (lightFilter == 'flat') {
+      // decode once, then use the same path as predictImage (it applies the filter)
+      final decodedFlat = img.decodeImage(bytes);
+      if (decodedFlat != null) return predictImage(img.bakeOrientation(decodedFlat));
+    }
 
     final detections = await compute(_runInferenceBytes, {
       'bytes': bytes,

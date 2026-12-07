@@ -4,6 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
 import 'common.dart';
+import 'flat_filter.dart';
 
 /// Camera screen: every picture is saved straight into the chosen folder.
 class CameraScreen extends StatefulWidget {
@@ -25,6 +26,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _flashOn = false;     // flash is OFF by default: flash is what changes black into gray
   bool _locked = false;      // exposure + focus locked, so every picture is lit the same way
   bool _blink = false;
+  bool _flatOn = false;      // also save a "flat" copy (light evened out) next to each picture
   int _failsInRow = 0;       // pictures that failed one after another (burst stops after 3)
   File? _lastFile;
 
@@ -133,6 +135,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         await File(tempPath).copy(target.path);
         await File(tempPath).delete();
       }
+      if (_flatOn) await _saveFlatCopy(target);
       if (!mounted) return;
       setState(() {
         _lastFile = target;
@@ -141,6 +144,19 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      }
+    }
+  }
+
+  /// Saves <name>_flat.jpg next to the picture (the original stays as it is).
+  Future<void> _saveFlatCopy(File original) async {
+    try {
+      final flat = await makeFlatJpg(await original.readAsBytes());
+      final path = original.path.replaceAll(RegExp(r'\.jpg$'), '_flat.jpg');
+      await File(path).writeAsBytes(flat);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not make flat copy: $e')));
       }
     }
   }
@@ -178,6 +194,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (file == null) return;
     try {
       if (await file.exists()) await file.delete();
+      final flatCopy = File(file.path.replaceAll(RegExp(r'\.jpg$'), '_flat.jpg'));
+      if (await flatCopy.exists()) await flatCopy.delete();
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -264,6 +282,11 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                 tooltip: 'Lock focus (and exposure when flash is off)',
                 icon: Icon(_locked ? Icons.lock : Icons.lock_open, color: _locked ? Colors.yellowAccent : Colors.white),
                 onPressed: _toggleLock,
+              ),
+              IconButton(
+                tooltip: 'Flat filter: also save a flat copy',
+                icon: Icon(Icons.filter_b_and_w, color: _flatOn ? Colors.yellowAccent : Colors.white),
+                onPressed: () => setState(() => _flatOn = !_flatOn),
               ),
               IconButton(
                 tooltip: 'Flash',

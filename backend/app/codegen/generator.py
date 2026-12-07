@@ -205,6 +205,7 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
                 "mandatoryClasses": mandatory_classes,
                 "ignoredClasses": ignored_classes,
                 "classOcrConfig": task.get("classOcrConfig", {}) or {},
+                "light_filter": task.get("lightFilter") or "none",
                 "tflite_path": paths.get("tflite", "assets/models/model_0.tflite"),
                 "labels_path": paths.get("labels", "assets/models/labels_0.txt"),
                 "vehicle_code": task.get("vehicleCode"),
