@@ -1,7 +1,7 @@
 import 'dart:io';
-{% if classifier_enabled %}
+// Always imported: the flat-light filter (_flatF, gaussian blur) and the
+// classifier softmax all use math.*, not only apps with a classifier.
 import 'dart:math' as math;
-{% endif %}
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
