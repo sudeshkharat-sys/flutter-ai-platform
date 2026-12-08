@@ -403,7 +403,19 @@ class ModelManager {
     for (var i = 1; i < output[0].length; i++) {
       if (output[0][i] > output[0][best]) best = i;
     }
-    return {'label': labels[best], 'confidence': output[0][best]};
+    // Runner-up too, so the screen / debug log can show how sure the model was
+    // (e.g. "DIESEL 51% vs PETROL 49%" means it is basically guessing).
+    var second = -1;
+    for (var i = 0; i < output[0].length; i++) {
+      if (i == best) continue;
+      if (second == -1 || output[0][i] > output[0][second]) second = i;
+    }
+    return {
+      'label': labels[best],
+      'confidence': output[0][best],
+      'second': second >= 0 ? labels[second] : '',
+      'secondConfidence': second >= 0 ? output[0][second] : 0.0,
+    };
   }
 
 {% endif %}
@@ -942,11 +954,15 @@ class ModelManager {
       final String wordText = word['label'] as String;
       debugPrint('[OCR][WORD] class="${det.className}" read="$wordText" '
           'conf=${(word['confidence'] as double).toStringAsFixed(3)} target="$target"');
+      // Shown as "Trained OCR read" on the result screen and in the debug log.
+      final String wordDetail = '$wordText ${((word['confidence'] as double) * 100).round()}%'
+          ' vs ${word['second']} ${((word['secondConfidence'] as double) * 100).round()}%';
       if (target.isEmpty) {
-        return det.copyWith(ocrText: wordText);
+        return det.copyWith(ocrText: wordText, ocrCrnnText: wordDetail);
       }
       final bool wordMatched = _matchesAnyTarget(_normalizeOcr(wordText), _splitTargets(target), contains: contains);
-      return det.copyWith(ocrText: wordText, isOcrMatch: wordMatched);
+      debugPrint('[OCR][WORD] compare read="${_normalizeOcr(wordText)}" targets=${_splitTargets(target)} matched=$wordMatched');
+      return det.copyWith(ocrText: wordText, isOcrMatch: wordMatched, ocrCrnnText: wordDetail);
     }
 {% endif %}
 

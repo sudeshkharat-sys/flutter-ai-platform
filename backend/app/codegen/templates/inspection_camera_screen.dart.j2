@@ -661,7 +661,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         mandatoryResults[mc] = matches.isNotEmpty
             ? (matches.toList()..sort((a, b) => b.confidence.compareTo(a.confidence))).first
             : null;
-        _addLog("  [$mc] → ${mandatoryResults[mc]?.className ?? 'NOT FOUND'} | ocrText=${mandatoryResults[mc]?.ocrText} | ocrMatch=${mandatoryResults[mc]?.isOcrMatch} | classifier=${mandatoryResults[mc]?.classifierLabel} ${mandatoryResults[mc]?.classifierConfidence} pass=${mandatoryResults[mc]?.isClassifierPass}");
+        _addLog("  [$mc] → ${mandatoryResults[mc]?.className ?? 'NOT FOUND'} | ocrText=${mandatoryResults[mc]?.ocrText} | ocrMatch=${mandatoryResults[mc]?.isOcrMatch} | trainedRead=${mandatoryResults[mc]?.ocrCrnnText} | classifier=${mandatoryResults[mc]?.classifierLabel} ${mandatoryResults[mc]?.classifierConfidence} pass=${mandatoryResults[mc]?.isClassifierPass}");
       }
 
       // For each fail class, check if it was detected
