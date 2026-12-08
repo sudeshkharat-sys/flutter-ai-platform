@@ -336,6 +336,9 @@ class ModelManager {
   bool _wordColorAware = true;
   String? wordLoadError;
   bool get isWordModelLoaded => _wordModelLoaded;
+  /// One-line summary for the debug log: the words it can read and the grayscale it expects.
+  String get wordInfo =>
+      '${_wordLabels.join(" / ")}; ${_wordColorAware ? "colour-boosted" : "plain"} grayscale';
 
   Future<void> loadWordModel(String modelPath, String labelsPath, {String? metaPath}) async {
     if (_wordModelLoaded) return;
@@ -964,16 +967,19 @@ class ModelManager {
     if (engine == 'word') {
       if (!_wordModelLoaded || _wordInterpreter == null) {
         debugPrint('[OCR][WORD] model not loaded${wordLoadError != null ? ": $wordLoadError" : ""}');
-        return det;
+        return det.copyWith(ocrCrnnText: 'WORD MODEL NOT LOADED: ${wordLoadError ?? "unknown"}');
       }
       final word = await _readWord(_wordInterpreter!, _wordLabels, cropped, _wordColorAware);
-      if (word == null) return det;
+      if (word == null) {
+        return det.copyWith(ocrCrnnText: 'WORD READ FAILED (shape mismatch or error -- see device log [OCR][WORD])');
+      }
       final String wordText = word['label'] as String;
       debugPrint('[OCR][WORD] class="${det.className}" read="$wordText" '
           'conf=${(word['confidence'] as double).toStringAsFixed(3)} target="$target"');
       // Shown as "Trained OCR read" on the result screen and in the debug log.
       final String wordDetail = '$wordText ${((word['confidence'] as double) * 100).round()}%'
-          ' vs ${word['second']} ${((word['secondConfidence'] as double) * 100).round()}%';
+          ' vs ${word['second']} ${((word['secondConfidence'] as double) * 100).round()}%'
+          ' [crop ${cropped.width}x${cropped.height}, ${_wordColorAware ? "colour" : "plain"} gray]';
       if (target.isEmpty) {
         return det.copyWith(ocrText: wordText, ocrCrnnText: wordDetail);
       }

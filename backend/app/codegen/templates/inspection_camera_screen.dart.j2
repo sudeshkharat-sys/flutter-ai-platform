@@ -358,6 +358,13 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
           _isModelLoaded = true;
         });
         _addLog("Model loaded. Target: ${task['classes']}");
+{% if ocr_uses_word %}
+        // Whole-word reader status, as its own line in this log: loaded or not,
+        // which words it knows and which grayscale it expects.
+        _addLog(ModelManager().isWordModelLoaded
+            ? "WHOLE-WORD MODEL: loaded OK (${ModelManager().wordInfo})"
+            : "WHOLE-WORD MODEL: FAILED TO LOAD -- ${ModelManager().wordLoadError ?? 'unknown error'}");
+{% endif %}
 {% if ocr_uses_crnn %}
         // Printed as its own clearly-labeled line (not buried in per-frame
         // detection spam) precisely because "did the OCR classifier even
@@ -1946,6 +1953,13 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
           _isModelLoaded = true;
         });
         _addLog("Model loaded. Target: ${task['classes']}");
+{% if ocr_uses_word %}
+        // Whole-word reader status, as its own line in this log: loaded or not,
+        // which words it knows and which grayscale it expects.
+        _addLog(ModelManager().isWordModelLoaded
+            ? "WHOLE-WORD MODEL: loaded OK (${ModelManager().wordInfo})"
+            : "WHOLE-WORD MODEL: FAILED TO LOAD -- ${ModelManager().wordLoadError ?? 'unknown error'}");
+{% endif %}
 {% if ocr_uses_crnn %}
         // Printed as its own clearly-labeled line (not buried in per-frame
         // detection spam) precisely because "did the OCR classifier even
