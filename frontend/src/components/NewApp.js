@@ -349,7 +349,21 @@ export default function NewApp() {
                         onChange={() => setOcrEngine('cnn')}
                       /> Per-character CNN
                     </label>
+                    <label>
+                      <input
+                        type="radio"
+                        checked={ocrEngine === 'value'}
+                        onChange={() => setOcrEngine('value')}
+                      /> Whole word (e.g. petrol / diesel)
+                    </label>
                   </div>
+                  {ocrEngine === 'value' && (
+                    <p className="newapp-sidebar-hint" style={{ marginTop: 8 }}>
+                      Upload <strong>ocr_value.tflite</strong> and <strong>value_labels.txt</strong> from
+                      ai-vision (OCR training, Reading type: Whole word). Later, in "Add Inspection
+                      Profile", pick <strong>Whole-word model</strong> as the reading engine for the class.
+                    </p>
+                  )}
                 </div>
 
                 <div className="model-preview-field">
