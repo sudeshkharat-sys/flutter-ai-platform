@@ -570,7 +570,7 @@ function CountryVariantsModal({ row, models, onChange, onClose }) {
                     <div style={{ fontSize: 11, opacity: 0.7, marginBottom: 4 }}>Detector model</div>
                     <select style={inp} value={cc.modelId || ''} onChange={e => setCC({ modelId: e.target.value, regionClass: '', rules: rules.map(r => ({ ...r, matchClass: '' })) })}>
                       <option value="">Select model...</option>
-                      {models.filter(m => m.model_kind !== 'classifier' && m.model_kind !== 'ocr_cnn' && m.model_kind !== 'ocr_crnn').map(m => <option key={m.id} value={m.id}>{m.vision_project_name}</option>)}
+                      {models.filter(m => m.model_kind !== 'classifier' && m.model_kind !== 'ocr_cnn' && m.model_kind !== 'ocr_crnn' && m.model_kind !== 'ocr_value').map(m => <option key={m.id} value={m.id}>{m.vision_project_name}</option>)}
                     </select>
                   </div>
                   {reader === 'ocr' && (
@@ -948,6 +948,14 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
   // which bundle it'll actually use.
   const attachedOcrRecognizer = models.find(m =>
     (m.model_kind === 'ocr_cnn' || m.model_kind === 'ocr_crnn') &&
+    (existingApp?.model_asset_ids || []).includes(m.id)
+  );
+
+  // Whole-word reader (model_kind "ocr_value": ai-vision's "Whole word" OCR
+  // type, e.g. fuel cap -> PETROL / DIESEL). Picked per class with the
+  // "Whole-word model" engine below.
+  const attachedWordModel = models.find(m =>
+    m.model_kind === 'ocr_value' &&
     (existingApp?.model_asset_ids || []).includes(m.id)
   );
 
@@ -1852,6 +1860,11 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                     ? `Trained OCR model -- ${attachedOcrRecognizer.model_kind === 'ocr_cnn' ? 'CNN' : 'CRNN'} (${attachedOcrRecognizer.vision_project_name})`
                                                     : 'Trained OCR model (attach one first)'}
                                                 </option>
+                                                <option value="word" disabled={!attachedWordModel}>
+                                                  {attachedWordModel
+                                                    ? `Whole-word model (${attachedWordModel.vision_project_name})`
+                                                    : 'Whole-word model (attach one first)'}
+                                                </option>
                                                 <option value="mlkit">Generic (ML Kit)</option>
                                               </select>
                                               <select
@@ -2101,6 +2114,11 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                     {attachedOcrRecognizer
                                                       ? `Trained ${attachedOcrRecognizer.model_kind === 'ocr_cnn' ? 'CNN' : 'CRNN'} (${attachedOcrRecognizer.vision_project_name})`
                                                       : 'Trained model (attach one)'}
+                                                  </option>
+                                                  <option value="word" disabled={!attachedWordModel}>
+                                                    {attachedWordModel
+                                                      ? `Whole word (${attachedWordModel.vision_project_name})`
+                                                      : 'Whole word (attach one)'}
                                                   </option>
                                                   <option value="mlkit">ML Kit</option>
                                                 </select>
@@ -2402,7 +2420,14 @@ function ModelModal({ id, appIds, onClose }) {
               <select style={inputStyle} value={ocrModelKind} onChange={e => setOcrModelKind(e.target.value)}>
                 <option value="ocr_crnn">CRNN (line reader)</option>
                 <option value="ocr_cnn">CNN (per-character)</option>
+                <option value="ocr_value">Whole word (e.g. petrol / diesel)</option>
               </select>
+              {ocrModelKind === 'ocr_value' && (
+                <div style={{ fontSize: 11, opacity: 0.7, marginTop: 6 }}>
+                  Upload <b>ocr_value.tflite</b> below, and <b>value_labels.txt</b> as the labels file.
+                  Both come from ai-vision (OCR training, Reading type: Whole word).
+                </div>
+              )}
             </div>
             <div onClick={() => document.getElementById('ocr-tflite-up').click()} style={{ border: `2px dashed ${C.border}`, borderRadius: 12, padding: 16, textAlign: 'center', cursor: 'pointer', background: C.surface2, fontSize: 12 }}>
               <input id="ocr-tflite-up" type="file" accept=".tflite" style={{ display: 'none' }} onChange={e => setOcrTfliteFile(e.target.files[0])} />

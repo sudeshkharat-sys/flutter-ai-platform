@@ -42,7 +42,7 @@ export const uploadModel = (file, modelName, classes, inputSize = 640, modelKind
  * @param {File}   tfliteFile  The .tflite file
  * @param {File}   charsetFile charset.txt / labels.txt sidecar
  * @param {string} modelName   Display name for this model
- * @param {string} modelKind   'detector' | 'ocr_cnn' | 'ocr_crnn'
+ * @param {string} modelKind   'detector' | 'ocr_cnn' | 'ocr_crnn' | 'ocr_value'
  * @param {File}   [metaFile]  optional meta.json sidecar
  */
 export const uploadOcrModel = (tfliteFile, charsetFile, modelName, modelKind, metaFile) => {

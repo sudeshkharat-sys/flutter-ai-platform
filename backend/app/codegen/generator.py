@@ -505,6 +505,33 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
                 ctx["ocr_charonly_input_size"] = get_attr(_charonly, "input_size", 640)
     ctx["ocr_use_charonly_detector"] = bool(ctx.get("ocr_charonly_tflite"))
 
+    # ── Whole-word reader (model_kind "ocr_value") ─────────────────────────
+    # ai-vision's "Whole word" OCR type: the class box (e.g. fuel cap) is
+    # cropped and classified as ONE word (PETROL / DIESEL). A class picks it
+    # with ocrEngine == "word". It is independent of the CRNN/CNN recognizer:
+    # no charset, no CTC -- just the .tflite plus its labels file
+    # (value_labels.txt, uploaded as the bundle's "charset").
+    ctx["ocr_uses_word"] = bool(ctx["ocr_enabled"] and any(
+        (entry.get("classOcrConfig") or {}).get(cls, {}).get("ocrEngine", "mlkit") == "word"
+        for entry in models_manifest
+        for cls in (entry.get("mandatoryClasses") or [])
+        if (entry.get("classOcrConfig") or {}).get(cls, {}).get("ocrEnabled")
+    ))
+    if ctx["ocr_uses_word"]:
+        _word_asset = next(
+            (ma for ma in models_list if get_attr(ma, "model_kind", "detector") == "ocr_value"), None
+        )
+        if _word_asset is None:
+            print(
+                "[generator] WARNING: a class uses the 'Whole word' OCR engine but no "
+                "whole-word model (model_kind 'ocr_value') is attached to this app -- "
+                "those classes will read nothing. Upload ocr_value.tflite + value_labels.txt "
+                "as an OCR bundle with kind 'Whole word' and attach it."
+            )
+        _word_paths = model_id_to_paths.get(get_attr(_word_asset, "id"), {}) if _word_asset else {}
+        ctx["ocr_word_tflite"] = _word_paths.get("tflite")
+        ctx["ocr_word_labels"] = _word_paths.get("charset")
+
     # Same "second opinion via ML Kit on a CRNN mismatch" toggle the
     # standalone OCR app type already has (ocr_ctx above) -- reused here for
     # per-class OCR in multiclass/combined apps, which never had a way to
@@ -656,6 +683,11 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         # instead of a separate screen -- see that file's "Engine Code Scan
         # Logic" section for the PART_NO/SERIAL_NO parsing + engine_data.json
         # lookup this piggybacks on.
+
+    if ctx.get("ocr_uses_word") and "lib/ml/line_normalizer.dart" not in files:
+        # The whole-word reader preprocesses its crop with the same
+        # LineNormalizer the CRNN uses (same 32x256 canvas as ai-vision).
+        files["lib/ml/line_normalizer.dart"] = "line_normalizer.dart.j2"
 
     if ctx["ocr_uses_crnn"] and "lib/ml/line_normalizer.dart" not in files:
         # A plain multiclass app (not app_type "ocr") using the new

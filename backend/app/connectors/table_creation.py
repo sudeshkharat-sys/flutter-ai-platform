@@ -53,7 +53,7 @@ create_dynamic_table(
         Column("labels_path", String, nullable=True),
         # What the model DOES, orthogonal to model_type (how it got here):
         # "detector" (default, YOLO) / "ocr_cnn" (per-char classifier) /
-        # "ocr_crnn" (CTC line-reader). Drives which codegen path bundles it.
+        # "ocr_crnn" (CTC line-reader) / "ocr_value" (whole-word classifier). Drives which codegen path bundles it.
         Column("model_kind", String, nullable=False, server_default="detector"),
         Column("charset_path", String, nullable=True),
         Column("meta_path", String, nullable=True),

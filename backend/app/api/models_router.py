@@ -273,12 +273,14 @@ def upload_ocr_model(
     """
     Register an already-built OCR model bundle (a `.tflite` exported from
     ai-vision-platform's OCR trainer, plus its charset/labels sidecar and
-    optional meta.json). Unlike /upload, this is NOT a YOLO .pt -- it's
+    optional meta.json). For model_kind "ocr_value" (the whole-word reader,
+    e.g. PETROL / DIESEL) the "charset" file is ai-vision's value_labels.txt
+    (one word per line, in the model's output order). Unlike /upload, this is NOT a YOLO .pt -- it's
     already tflite, so it's registered directly with status="ready" and
     never queued for conversion.
     """
-    if model_kind not in ("detector", "ocr_cnn", "ocr_crnn"):
-        raise HTTPException(status_code=422, detail="model_kind must be one of: detector, ocr_cnn, ocr_crnn")
+    if model_kind not in ("detector", "ocr_cnn", "ocr_crnn", "ocr_value"):
+        raise HTTPException(status_code=422, detail="model_kind must be one of: detector, ocr_cnn, ocr_crnn, ocr_value")
     if not tflite_file.filename.endswith(".tflite"):
         raise HTTPException(status_code=422, detail="tflite_file must be a .tflite file.")
 

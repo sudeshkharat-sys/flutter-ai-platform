@@ -16,6 +16,8 @@ import 'line_normalizer.dart';
 {% if ocr_class_engine != 'cnn' %}
 import 'ctc_decoder.dart';
 {% endif %}
+{% elif ocr_enabled and ocr_uses_word %}
+import 'line_normalizer.dart';
 {% endif %}
 import 'detection_result.dart';
 
@@ -315,6 +317,96 @@ class ModelManager {
     }
   }
 
+{% if ocr_uses_word %}
+  // ── Whole-word reader (ai-vision "Whole word" OCR type) ───────────────────
+  // The detector box of a class (e.g. fuel cap) is cropped and classified as
+  // ONE word from a fixed list (e.g. PETROL / DIESEL) -- no character
+  // reading, no CTC. Preprocessing is LineNormalizer (same 32x256 canvas the
+  // model was trained on); the model outputs one probability per label, in
+  // the order of value_labels.txt.
+
+  Interpreter? _wordInterpreter;
+  List<String> _wordLabels = [];
+  bool _wordModelLoaded = false;
+  String? wordLoadError;
+  bool get isWordModelLoaded => _wordModelLoaded;
+
+  Future<void> loadWordModel(String modelPath, String labelsPath) async {
+    if (_wordModelLoaded) return;
+    try {
+      _wordInterpreter = await Interpreter.fromAsset(modelPath);
+      final labelsData = await rootBundle.loadString(labelsPath);
+      _wordLabels = labelsData.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+      if (_wordLabels.isEmpty) {
+        wordLoadError = 'Whole-word labels file is empty ($labelsPath) -- nothing to predict.';
+        debugPrint('[OCR][WORD] $wordLoadError');
+        return;
+      }
+      _wordModelLoaded = true;
+      wordLoadError = null;
+      debugPrint('[OCR][WORD] loaded $modelPath (${_wordLabels.length} words: ${_wordLabels.join(", ")})');
+    } catch (e) {
+      wordLoadError = 'Failed to load "$modelPath" or "$labelsPath": $e';
+      debugPrint('[OCR][WORD] Error loading whole-word model: $e');
+    }
+  }
+
+  /// Runs the whole-word classification on a background isolate (same pattern
+  /// as the CRNN read above). Returns {'label': String, 'confidence': double}
+  /// or null if the model/shape is unusable.
+  static Future<Map<String, dynamic>?> _readWord(Interpreter interpreter, List<String> labels, img.Image crop) async {
+    final cropPngBytes = Uint8List.fromList(img.encodePng(crop));
+    try {
+      return await compute(_runWordInference, {
+        'cropPngBytes': cropPngBytes,
+        'interpreter_address': interpreter.address,
+        'labels': labels,
+      });
+    } catch (e) {
+      debugPrint('[OCR][WORD] inference failed: $e');
+      return null;
+    }
+  }
+
+  static Map<String, dynamic>? _runWordInference(Map<String, dynamic> args) {
+    final Uint8List cropPngBytes = args['cropPngBytes'] as Uint8List;
+    final int interpreterAddress = args['interpreter_address'] as int;
+    final List<String> labels = List<String>.from(args['labels'] as List);
+
+    final crop = img.decodePng(cropPngBytes);
+    if (crop == null) return null;
+
+    final interpreter = Interpreter.fromAddress(interpreterAddress);
+    const normalizer = LineNormalizer();
+    final normalized = normalizer.normalize(crop);
+
+    // Check the shapes first -- a mismatched .tflite can hard-abort the app
+    // natively instead of throwing, so skip the read with a clear log.
+    final inputShape = interpreter.getInputTensor(0).shape;
+    if (inputShape.length != 4 || inputShape[1] != normalizer.imgH || inputShape[2] != normalizer.imgW) {
+      debugPrint('[OCR][WORD] input shape mismatch: model expects $inputShape, '
+          'normalizer produces [1, ${normalizer.imgH}, ${normalizer.imgW}, 1] -- skipping read.');
+      return null;
+    }
+    final outputShape = interpreter.getOutputTensor(0).shape; // [1, number of words]
+    if (outputShape.length != 2 || outputShape[1] != labels.length) {
+      debugPrint('[OCR][WORD] output shape $outputShape does not match ${labels.length} labels -- '
+          'the labels file must be the value_labels.txt of THIS model. Skipping read.');
+      return null;
+    }
+
+    final input = normalized.reshape([1, normalizer.imgH, normalizer.imgW, 1]);
+    final output = [List.filled(outputShape[1], 0.0)];
+    interpreter.run(input, output);
+
+    var best = 0;
+    for (var i = 1; i < output[0].length; i++) {
+      if (output[0][i] > output[0][best]) best = i;
+    }
+    return {'label': labels[best], 'confidence': output[0][best]};
+  }
+
+{% endif %}
 {% if ocr_uses_crnn %}
   // ── CRNN recognizer (per-class OCR reading, not the whole-image detector
   // above) -- a second, independent interpreter, since the class it reads
@@ -829,13 +921,34 @@ class ModelManager {
     final String target = useScanTruth ? _scanTruthValue! : (_classOcrTargets[det.className] ?? '');
     final String engine = _classOcrEngine[det.className] ?? 'mlkit';
     final bool contains = (_classOcrMatchMode[det.className] ?? 'exact') == 'contains';
-    if (engine != 'crnn' && target.isEmpty) return det;
+    if (engine != 'crnn' && engine != 'word' && target.isEmpty) return det;
 
     final int x = (det.bbox.left * source.width).round().clamp(0, source.width - 1);
     final int y = (det.bbox.top * source.height).round().clamp(0, source.height - 1);
     final int w = (det.bbox.width * source.width).round().clamp(1, source.width - x);
     final int h = (det.bbox.height * source.height).round().clamp(1, source.height - y);
     final cropped = img.copyCrop(source, x: x, y: y, width: w, height: h);
+
+    // Whole-word reader: classify the crop as one word (e.g. PETROL / DIESEL).
+    // Not a CRNN/ML Kit read, so it returns here and never falls through.
+{% if ocr_uses_word %}
+    if (engine == 'word') {
+      if (!_wordModelLoaded || _wordInterpreter == null) {
+        debugPrint('[OCR][WORD] model not loaded${wordLoadError != null ? ": $wordLoadError" : ""}');
+        return det;
+      }
+      final word = await _readWord(_wordInterpreter!, _wordLabels, cropped);
+      if (word == null) return det;
+      final String wordText = word['label'] as String;
+      debugPrint('[OCR][WORD] class="${det.className}" read="$wordText" '
+          'conf=${(word['confidence'] as double).toStringAsFixed(3)} target="$target"');
+      if (target.isEmpty) {
+        return det.copyWith(ocrText: wordText);
+      }
+      final bool wordMatched = _matchesAnyTarget(_normalizeOcr(wordText), _splitTargets(target), contains: contains);
+      return det.copyWith(ocrText: wordText, isOcrMatch: wordMatched);
+    }
+{% endif %}
 
     // Survives the CRNN -> ML Kit fallback below so both engines' reads make
     // it onto the result screen. Stays null when the CRNN never ran.

@@ -21,7 +21,7 @@ class ModelAssetResponse(BaseModel):
     vision_project_name: str
     model_type: str
     # What the model does: "detector" (default, YOLO) / "ocr_cnn" (per-char
-    # classifier) / "ocr_crnn" (CTC line-reader). Orthogonal to model_type.
+    # classifier) / "ocr_crnn" (CTC line-reader) / "ocr_value" (whole word). Orthogonal to model_type.
     model_kind: Optional[str] = "detector"
     classes: List[str]
     pt_path: Optional[str]

@@ -332,6 +332,12 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       // instead of a fixed expected-text string.
       ModelManager().setScanTruthValue(widget.vin);
 {% endif %}
+{% if ocr_uses_word %}
+      await ModelManager().loadWordModel(
+        '{{ ocr_word_tflite | default("", true) }}',
+        '{{ ocr_word_labels | default("", true) }}',
+      );
+{% endif %}
 {% if ocr_uses_crnn %}
       await ModelManager().loadOcrModel(
         '{{ ocr_class_recognizer_tflite | default("", true) }}',
@@ -1912,6 +1918,12 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       // class configured to check its read against the scanned code
       // instead of a fixed expected-text string.
       ModelManager().setScanTruthValue(widget.vin);
+{% endif %}
+{% if ocr_uses_word %}
+      await ModelManager().loadWordModel(
+        '{{ ocr_word_tflite | default("", true) }}',
+        '{{ ocr_word_labels | default("", true) }}',
+      );
 {% endif %}
 {% if ocr_uses_crnn %}
       await ModelManager().loadOcrModel(
