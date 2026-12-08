@@ -44,12 +44,66 @@ class LineNormalizer {
   ///    dot-peen engraving; a fuel-cap crop does not, but [normalize] would close
   ///    every crop taller than 2*imgH with a huge kernel and smear the letters.
   ///  * Tiled CLAHE (like training), not one global histogram.
-  Float32List normalizeForWord(img.Image source) {
-    final gray = img.grayscale(source);
+  ///
+  /// [colorAware] must match how the model was trained. Models trained with the
+  /// older ai-vision default use a colour-boosted grayscale ([colorAware] = true);
+  /// models trained with "Match the Android app" (plain_gray) use plain grayscale.
+  Float32List normalizeForWord(img.Image source, {bool colorAware = false}) {
+    final gray = colorAware ? _colorAwareGray(source) : img.grayscale(source);
     final enhanced = claheApprox(gray, clipLimit: 3.0, tilesX: 8, tilesY: 8);
     final polarityFixed = _fixPolarity(enhanced);
     final letterboxed = _resizeAndLetterbox(polarityFixed);
     return _toFloat32(letterboxed);
+  }
+
+  /// Port of ai-vision's `_color_aware_gray` (crnn_training.py): keeps strongly
+  /// coloured text visible. Plain gray everywhere, except pixels that are clearly
+  /// coloured (HSV saturation > 60), which get their chroma (max-min of R,G,B)
+  /// stretched to 0-255. NOTE: ai-vision measured the stretch range on the whole
+  /// photo; here it is measured on the crop, which is close but not identical.
+  static img.Image _colorAwareGray(img.Image src) {
+    final w = src.width, h = src.height;
+    final gray = Uint8List(w * h);
+    final chroma = Uint8List(w * h);
+    final colored = Uint8List(w * h);
+    var cMin = 255, cMax = 0;
+    var idx = 0;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final p = src.getPixel(x, y);
+        final r = p.r.toInt(), g = p.g.toInt(), b = p.b.toInt();
+        gray[idx] = (0.299 * r + 0.587 * g + 0.114 * b).round().clamp(0, 255);
+        final mx = math.max(r, math.max(g, b));
+        final mn = math.min(r, math.min(g, b));
+        final c = mx - mn;
+        chroma[idx] = c;
+        final sat = mx == 0 ? 0 : (255 * c / mx).round();   // OpenCV HSV saturation
+        if (sat > 60) {
+          colored[idx] = 1;
+          if (c < cMin) cMin = c;
+          if (c > cMax) cMax = c;
+        }
+        idx++;
+      }
+    }
+    final out = img.Image(width: w, height: h);
+    final range = (cMax - cMin).toDouble();
+    idx = 0;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var v = gray[idx];
+        if (colored[idx] == 1 && range > 0) {
+          v = ((chroma[idx] - cMin) / range * 255.0).clamp(0.0, 255.0).toInt();
+        }
+        final p = out.getPixel(x, y);
+        p
+          ..r = v
+          ..g = v
+          ..b = v;
+        idx++;
+      }
+    }
+    return out;
   }
 
   /// Public wrapper so the per-character CNN path (ocr_recognizer.dart) can

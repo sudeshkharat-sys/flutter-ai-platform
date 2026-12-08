@@ -17,6 +17,7 @@ import 'line_normalizer.dart';
 import 'ctc_decoder.dart';
 {% endif %}
 {% elif ocr_enabled and ocr_uses_word %}
+import 'dart:convert';
 import 'line_normalizer.dart';
 {% endif %}
 import 'detection_result.dart';
@@ -328,13 +329,26 @@ class ModelManager {
   Interpreter? _wordInterpreter;
   List<String> _wordLabels = [];
   bool _wordModelLoaded = false;
+  // true = the model was trained with ai-vision's colour-boosted grayscale (the
+  // older default); false = plain grayscale ("Match the Android app" was ticked).
+  // Read from the model's value_meta.json when it was uploaded; with no meta file
+  // we assume an older model (true).
+  bool _wordColorAware = true;
   String? wordLoadError;
   bool get isWordModelLoaded => _wordModelLoaded;
 
-  Future<void> loadWordModel(String modelPath, String labelsPath) async {
+  Future<void> loadWordModel(String modelPath, String labelsPath, {String? metaPath}) async {
     if (_wordModelLoaded) return;
     try {
       _wordInterpreter = await Interpreter.fromAsset(modelPath);
+      if (metaPath != null) {
+        try {
+          final meta = jsonDecode(await rootBundle.loadString(metaPath)) as Map<String, dynamic>;
+          _wordColorAware = meta['plain_gray'] != true;
+        } catch (e) {
+          debugPrint('[OCR][WORD] no usable meta ($e) -- assuming a colour-boosted (older) model');
+        }
+      }
       final labelsData = await rootBundle.loadString(labelsPath);
       _wordLabels = labelsData.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
       if (_wordLabels.isEmpty) {
@@ -354,13 +368,14 @@ class ModelManager {
   /// Runs the whole-word classification on a background isolate (same pattern
   /// as the CRNN read above). Returns {'label': String, 'confidence': double}
   /// or null if the model/shape is unusable.
-  static Future<Map<String, dynamic>?> _readWord(Interpreter interpreter, List<String> labels, img.Image crop) async {
+  static Future<Map<String, dynamic>?> _readWord(Interpreter interpreter, List<String> labels, img.Image crop, bool colorAware) async {
     final cropPngBytes = Uint8List.fromList(img.encodePng(crop));
     try {
       return await compute(_runWordInference, {
         'cropPngBytes': cropPngBytes,
         'interpreter_address': interpreter.address,
         'labels': labels,
+        'colorAware': colorAware,
       });
     } catch (e) {
       debugPrint('[OCR][WORD] inference failed: $e');
@@ -372,6 +387,7 @@ class ModelManager {
     final Uint8List cropPngBytes = args['cropPngBytes'] as Uint8List;
     final int interpreterAddress = args['interpreter_address'] as int;
     final List<String> labels = List<String>.from(args['labels'] as List);
+    final bool colorAware = args['colorAware'] as bool? ?? false;
 
     final crop = img.decodePng(cropPngBytes);
     if (crop == null) return null;
@@ -379,7 +395,7 @@ class ModelManager {
     final interpreter = Interpreter.fromAddress(interpreterAddress);
     const normalizer = LineNormalizer();
     // Same preprocessing the whole-word model was trained with (see LineNormalizer).
-    final normalized = normalizer.normalizeForWord(crop);
+    final normalized = normalizer.normalizeForWord(crop, colorAware: colorAware);
 
     // Check the shapes first -- a mismatched .tflite can hard-abort the app
     // natively instead of throwing, so skip the read with a clear log.
@@ -950,7 +966,7 @@ class ModelManager {
         debugPrint('[OCR][WORD] model not loaded${wordLoadError != null ? ": $wordLoadError" : ""}');
         return det;
       }
-      final word = await _readWord(_wordInterpreter!, _wordLabels, cropped);
+      final word = await _readWord(_wordInterpreter!, _wordLabels, cropped, _wordColorAware);
       if (word == null) return det;
       final String wordText = word['label'] as String;
       debugPrint('[OCR][WORD] class="${det.className}" read="$wordText" '

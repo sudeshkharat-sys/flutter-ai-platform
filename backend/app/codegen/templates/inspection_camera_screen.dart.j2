@@ -336,6 +336,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       await ModelManager().loadWordModel(
         '{{ ocr_word_tflite | default("", true) }}',
         '{{ ocr_word_labels | default("", true) }}',
+        metaPath: {% if ocr_word_meta %}'{{ ocr_word_meta }}'{% else %}null{% endif %},
       );
 {% endif %}
 {% if ocr_uses_crnn %}
@@ -1923,6 +1924,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       await ModelManager().loadWordModel(
         '{{ ocr_word_tflite | default("", true) }}',
         '{{ ocr_word_labels | default("", true) }}',
+        metaPath: {% if ocr_word_meta %}'{{ ocr_word_meta }}'{% else %}null{% endif %},
       );
 {% endif %}
 {% if ocr_uses_crnn %}

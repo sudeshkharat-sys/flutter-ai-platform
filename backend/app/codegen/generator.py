@@ -531,6 +531,8 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         _word_paths = model_id_to_paths.get(get_attr(_word_asset, "id"), {}) if _word_asset else {}
         ctx["ocr_word_tflite"] = _word_paths.get("tflite")
         ctx["ocr_word_labels"] = _word_paths.get("charset")
+        # value_meta.json (optional upload) tells the app which grayscale the model was trained with
+        ctx["ocr_word_meta"] = _word_paths.get("meta") if (_word_asset is not None and get_attr(_word_asset, "meta_path")) else None
 
     # Same "second opinion via ML Kit on a CRNN mismatch" toggle the
     # standalone OCR app type already has (ocr_ctx above) -- reused here for
