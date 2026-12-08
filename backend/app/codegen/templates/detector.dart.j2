@@ -386,6 +386,25 @@ class ModelManager {
     }
   }
 
+  /// DEBUG: saves what the whole-word reader looked at (the crop, and the 32x256 picture
+  /// the model really received) to Pictures/MAI/WordDebug on the phone. Set to false
+  /// once the reading is confirmed good.
+  static const bool _wordDebugSave = true;
+
+  static Future<void> _saveWordDebug(String cls, String read, img.Image crop, Uint8List? inputPng) async {
+    if (!_wordDebugSave) return;
+    try {
+      final dir = Directory('/storage/emulated/0/Pictures/MAI/WordDebug');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final safe = '${cls}_$read'.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
+      await File('${dir.path}/${ts}_${safe}_crop.png').writeAsBytes(img.encodePng(crop));
+      if (inputPng != null) await File('${dir.path}/${ts}_${safe}_input.png').writeAsBytes(inputPng);
+    } catch (e) {
+      debugPrint('[OCR][WORD] could not save debug images: $e');
+    }
+  }
+
   static Map<String, dynamic>? _runWordInference(Map<String, dynamic> args) {
     final Uint8List cropPngBytes = args['cropPngBytes'] as Uint8List;
     final int interpreterAddress = args['interpreter_address'] as int;
@@ -430,7 +449,21 @@ class ModelManager {
       if (i == best) continue;
       if (second == -1 || output[0][i] > output[0][second]) second = i;
     }
+    // The exact 32x256 picture the model was given, as a PNG, so it can be saved
+    // and compared with ai-vision's "what the model saw" image.
+    final dbg = img.Image(width: normalizer.imgW, height: normalizer.imgH);
+    for (var y = 0; y < normalizer.imgH; y++) {
+      for (var x = 0; x < normalizer.imgW; x++) {
+        final v = (normalized[y * normalizer.imgW + x] * 255).round().clamp(0, 255);
+        final px = dbg.getPixel(x, y);
+        px
+          ..r = v
+          ..g = v
+          ..b = v;
+      }
+    }
     return {
+      'inputPng': Uint8List.fromList(img.encodePng(dbg)),
       'label': labels[best],
       'confidence': output[0][best],
       'second': second >= 0 ? labels[second] : '',
@@ -974,6 +1007,7 @@ class ModelManager {
         return det.copyWith(ocrCrnnText: 'WORD READ FAILED (shape mismatch or error -- see device log [OCR][WORD])');
       }
       final String wordText = word['label'] as String;
+      _saveWordDebug(det.className, wordText, cropped, word['inputPng'] as Uint8List?);
       debugPrint('[OCR][WORD] class="${det.className}" read="$wordText" '
           'conf=${(word['confidence'] as double).toStringAsFixed(3)} target="$target"');
       // Shown as "Trained OCR read" on the result screen and in the debug log.
