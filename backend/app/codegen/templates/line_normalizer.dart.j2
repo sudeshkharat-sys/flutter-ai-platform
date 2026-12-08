@@ -35,6 +35,23 @@ class LineNormalizer {
     return _toFloat32(letterboxed);
   }
 
+  /// Preprocessing for the WHOLE-WORD reader (ai-vision "Whole word" OCR type).
+  /// Mirrors ai-vision's `_normalize_line` for a normal (non-dot-peen) crop:
+  ///   plain grayscale -> CLAHE (clip 3.0, 8x8 tiles) -> make strokes dark on light
+  ///   -> letterbox onto the 32x256 canvas.
+  /// Differences from [normalize] above, on purpose:
+  ///  * NO dot-fusing closing. ai-vision only runs it when the crop looks like
+  ///    dot-peen engraving; a fuel-cap crop does not, but [normalize] would close
+  ///    every crop taller than 2*imgH with a huge kernel and smear the letters.
+  ///  * Tiled CLAHE (like training), not one global histogram.
+  Float32List normalizeForWord(img.Image source) {
+    final gray = img.grayscale(source);
+    final enhanced = claheApprox(gray, clipLimit: 3.0, tilesX: 8, tilesY: 8);
+    final polarityFixed = _fixPolarity(enhanced);
+    final letterboxed = _resizeAndLetterbox(polarityFixed);
+    return _toFloat32(letterboxed);
+  }
+
   /// Public wrapper so the per-character CNN path (ocr_recognizer.dart) can
   /// reuse the same contrast-enhancement approximation instead of
   /// duplicating it.

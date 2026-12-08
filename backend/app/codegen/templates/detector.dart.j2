@@ -378,7 +378,8 @@ class ModelManager {
 
     final interpreter = Interpreter.fromAddress(interpreterAddress);
     const normalizer = LineNormalizer();
-    final normalized = normalizer.normalize(crop);
+    // Same preprocessing the whole-word model was trained with (see LineNormalizer).
+    final normalized = normalizer.normalizeForWord(crop);
 
     // Check the shapes first -- a mismatched .tflite can hard-abort the app
     // natively instead of throwing, so skip the read with a clear log.
