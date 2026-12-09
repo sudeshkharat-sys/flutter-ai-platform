@@ -108,6 +108,18 @@ export const apkUrl = (id) => `${API_BASE}/apps/${id}/apk`;
 export const downloadPcPack = (id) =>
   api.get(`/apps/${id}/pc-export`, { responseType: 'blob' });
 
+// ── Studio bundle (download / upload everything) ─────────────────────────────
+export const downloadBundle = () =>
+  api.get('/bundle/export', { responseType: 'blob' });
+
+export const uploadBundle = (file) => {
+  const form = new FormData();
+  form.append('file', file);
+  return api.post('/bundle/import', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+};
+
 // ── Reference Images ─────────────────────────────────────────────────────────
 export const uploadReferenceImage = (file) => {
   const form = new FormData();

@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Trash2, ClipboardList, Copy, Pencil } from 'lucide-react';
-import { getApps, deleteApp, exportApp, duplicateApp, updateApp } from '../api';
+import { Plus, Trash2, ClipboardList, Copy, Pencil, Download, Upload } from 'lucide-react';
+import { getApps, deleteApp, exportApp, duplicateApp, updateApp, downloadBundle, uploadBundle } from '../api';
 import ConfirmModal from './ConfirmModal';
 import '../styles/Dashboard.css';
 
@@ -14,6 +14,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [confirmConfig, setConfirmConfig] = useState(null);
   const navigate = useNavigate();
+  const bundleInput = useRef(null);
 
   useEffect(() => {
     getApps()
@@ -60,6 +61,36 @@ export default function Dashboard() {
     }
   };
 
+  // Download everything (apps, models, VIN data, images) as one zip
+  const handleDownloadBundle = async () => {
+    try {
+      const r = await downloadBundle();
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'studio_bundle.zip';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      alert('Download failed. Make sure the backend is running.');
+    }
+  };
+
+  // Upload a bundle made on another machine
+  const handleUploadBundle = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const r = await uploadBundle(file);
+      alert(`Bundle loaded: ${r.data.apps} apps, ${r.data.models} models. Press Build on each app.`);
+      const apps = await getApps();
+      setApps(apps.data);
+    } catch {
+      alert('Upload failed. Is this a Studio bundle zip?');
+    }
+  };
+
   const handleExport = async (id, name) => {
     try {
       const r = await exportApp(id);
@@ -86,6 +117,21 @@ export default function Dashboard() {
           </p>
         </div>
         <div className="dash-actions-row">
+          <button className="btn-primary" onClick={handleDownloadBundle}>
+            <Download size={15} />
+            Download Build
+          </button>
+          <button className="btn-primary" onClick={() => bundleInput.current.click()}>
+            <Upload size={15} />
+            Upload Build
+          </button>
+          <input
+            ref={bundleInput}
+            type="file"
+            accept=".zip"
+            style={{ display: 'none' }}
+            onChange={handleUploadBundle}
+          />
           <Link to="/new-app" className="btn-primary">
             <Plus size={15} />
             New App
