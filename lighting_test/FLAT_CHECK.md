@@ -13,3 +13,12 @@ Result (1600 px photos): mean difference 0.15 - 0.35 of 255, a few pixels differ
 Not compiled in Dart yet: build the APK and compare one photo with the lighting test window.
 In the inspection app the picture is made at most 1024 px on the long side before the filter (the model uses 640 anyway);
 the photo app flattens the full size picture.
+
+## Compare the phone with the PC on the SAME photo (3 pictures)
+1. PC: open the photo in the lighting test window (`run_ui.bat`), pick the fix (for example `flat`), click **Save original + this fix**.
+   It saves `<name>_original.jpg` (the file unchanged) and `<name>_flat.jpg` (made from the FULL size photo, JPEG quality 92 like the phone).
+2. Copy `<name>_original.jpg` to the phone. In MAI POC Camera open the folder (eye icon) -> **BETA** -> **Upload photo** -> **Flat**.
+   The app saves `<folder>_<time>_up.jpg` and `<folder>_<time>_up_flat.jpg`. Copy `..._up_flat.jpg` back to the PC.
+3. Run: `python compare_three.py <name>_original.jpg <name>_flat.jpg <folder>_<time>_up_flat.jpg`
+   It prints sizes, brightness, how far each file is from the fix made again here, and a table of WHERE (which part of the picture)
+   the phone is brighter or darker. It saves `compare_out/sheet.jpg` (original | PC | phone | difference).

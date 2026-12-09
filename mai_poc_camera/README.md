@@ -16,6 +16,12 @@ Buttons on the camera screen
 - flash icon (top): flash is OFF by default (flash is what makes black look gray)
 - undo icon (bottom left): deletes the last picture you took
 
+BETA button (top right of the picture screen, the eye icon)
+- **Upload photo**: pick photos from the phone (any photo, for example one taken by another camera). Choose **Normal** (the original
+  is only copied into the folder, byte for byte, named `<folder>_<time>_up.jpg`) or **Flat** (also saves `<folder>_<time>_up_flat.jpg`,
+  made by the same filter as the camera). Use it to run the SAME photo through the phone filter and the PC `lighting_test` window, then
+  compare the two results with `lighting_test/compare_three.py`.
+
 First start: the app asks for "All files access" (Android 11 and newer). Switch it on and come back.
 
 Build (Windows, same as camera_diag / camera_connector): double-click `build_apk.bat`, install

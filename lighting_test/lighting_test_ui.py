@@ -19,6 +19,7 @@ Tab 3  All fixes       : every fix of the photo on one scrollable screen.
 
 import base64
 import os
+import shutil
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -125,6 +126,8 @@ class App:
         self.strength_scale.bind("<ButtonRelease-1>", lambda e: self.on_strength_changed())
         self.strength_label = tk.Label(row2, text="100%")
         self.strength_label.pack(side="left")
+        tk.Button(row2, text="Save original + this fix", command=self.save_one_fix).pack(side="left", padx=(14, 4))
+        tk.Button(row2, text="Save original + ALL fixes", command=self.save_all_fixes).pack(side="left")
         self.status = tk.Label(row2, text="  Open photos to start", anchor="w")
         self.status.pack(side="left", padx=14)
 
@@ -296,6 +299,49 @@ class App:
     def set_class_values(self):
         for box in (self.expected_box,):
             box["values"] = self.class_names
+
+    # ---------------- saving (full size, to compare with the phone) ----------------
+    def ask_save_folder(self):
+        """Asks where to save. Returns a folder path or None."""
+        start = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
+        os.makedirs(start, exist_ok=True)
+        folder = filedialog.askdirectory(title="Save the pictures in this folder", initialdir=start)
+        return folder or None
+
+    def save_pictures(self, methods):
+        """Saves the ORIGINAL file (unchanged) and the chosen fixes of the selected photo.
+        The fixes are made again from the full size file (the window itself only shows a shrunk copy),
+        so they can be compared with what the phone makes from the same photo."""
+        path = self.current_path()
+        if not path:
+            messagebox.showinfo("Save", "Open a photo first.")
+            return
+        folder = self.ask_save_folder()
+        if not folder:
+            return
+        name = os.path.splitext(os.path.basename(path))[0]
+        full = cv2.imread(path)
+        if full is None:
+            messagebox.showerror("Save", "Cannot read " + path)
+            return
+        # the original, byte for byte (no re-saving, so nothing changes)
+        shutil.copyfile(path, os.path.join(folder, name + "_original" + os.path.splitext(path)[1]))
+        saved = ["original"]
+        for method in methods:
+            if method == "original":
+                continue
+            fixed = blend(full, MAKERS[method](full), self.strength)
+            # quality 92 = the same as the phone app, so the files are comparable
+            cv2.imwrite(os.path.join(folder, name + "_" + method + ".jpg"), fixed, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            saved.append(method)
+        self.status.config(text="  Saved: " + ", ".join(saved))
+        messagebox.showinfo("Saved", "Saved in:\n" + folder + "\n\n" + "\n".join(saved))
+
+    def save_one_fix(self):
+        self.save_pictures([self.method])
+
+    def save_all_fixes(self):
+        self.save_pictures(METHODS)
 
     # ---------------- helpers ----------------
     def path_of(self, name):

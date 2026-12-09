@@ -1,8 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 
 import 'common.dart';
+import 'flat_filter.dart';
 
 /// Shows the pictures of one folder inside the app.
 /// Tap = open big, long press = select several, bin = delete for good.
@@ -19,6 +23,7 @@ class GalleryScreen extends StatefulWidget {
 class _GalleryScreenState extends State<GalleryScreen> {
   List<File> _files = [];
   final Set<String> _selected = {};
+  String _busyText = '';   // not empty while uploaded photos are being saved / filtered
 
   @override
   void initState() {
@@ -67,6 +72,72 @@ class _GalleryScreenState extends State<GalleryScreen> {
     _load();
   }
 
+  /// Asks which filter to apply to the photos that are about to be uploaded.
+  /// Returns 'normal' (only save the original) or 'flat' (original + <name>_flat.jpg), null = cancel.
+  Future<String?> _askFilter() {
+    return showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Upload photo'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'normal'),
+            child: const Text('Normal  (save the original only)'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'flat'),
+            child: const Text('Flat  (original + a _flat copy)'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Picks photos from the phone, saves each ORIGINAL unchanged in this folder
+  /// (name ends with _up.jpg) and, for Flat, also <name>_up_flat.jpg made by the same filter as the camera.
+  /// Use it to run a photo that was taken somewhere else through the app's filter.
+  Future<void> _uploadPhotos() async {
+    final filter = await _askFilter();
+    if (filter == null) return;
+    final picked = await ImagePicker().pickMultiImage(); // no size or quality given = original file
+    if (picked.isEmpty) return;
+
+    var done = 0;
+    var failed = 0;
+    final base = DateTime.now().millisecondsSinceEpoch;
+    for (var i = 0; i < picked.length; i++) {
+      if (!mounted) return;
+      setState(() => _busyText = 'Saving ${i + 1} of ${picked.length}...');
+      try {
+        var bytes = await picked[i].readAsBytes();
+        final lower = picked[i].path.toLowerCase();
+        if (!(lower.endsWith('.jpg') || lower.endsWith('.jpeg'))) {
+          // png and others: turn into a jpg at best quality (the folder only shows jpg)
+          final decoded = img.decodeImage(bytes);
+          if (decoded == null) throw 'not a picture';
+          bytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 100));
+        }
+        final stamp = DateTime.fromMillisecondsSinceEpoch(base + i).toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
+        final target = File('${widget.folderPath}/${widget.folderName}_${stamp}_up.jpg');
+        await target.writeAsBytes(bytes);
+        if (filter == 'flat') {
+          if (mounted) setState(() => _busyText = 'Flat filter ${i + 1} of ${picked.length}...');
+          final flat = await makeFlatJpg(bytes);
+          await File(target.path.replaceAll(RegExp(r'\.jpg$'), '_flat.jpg')).writeAsBytes(flat);
+        }
+        done++;
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _busyText = '');
+    _load();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Uploaded $done photo(s)${failed > 0 ? ', $failed failed' : ''}')),
+    );
+  }
+
   Future<void> _open(int index) async {
     await Navigator.push(
       context,
@@ -83,13 +154,47 @@ class _GalleryScreenState extends State<GalleryScreen> {
       appBar: AppBar(
         title: Text(selecting ? '${_selected.length} selected' : '${widget.folderName}  (${_files.length})'),
         actions: [
+          // small BETA button: new / test options live here
+          if (!selecting)
+            PopupMenuButton<String>(
+              tooltip: 'Beta options',
+              enabled: _busyText.isEmpty,
+              onSelected: (value) {
+                if (value == 'upload') _uploadPhotos();
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'upload',
+                  child: ListTile(
+                    leading: Icon(Icons.add_photo_alternate),
+                    title: Text('Upload photo'),
+                    subtitle: Text('Run a photo through the filter'),
+                  ),
+                ),
+              ],
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.yellowAccent),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text('BETA',
+                    style: TextStyle(color: Colors.yellowAccent, fontSize: 12, fontWeight: FontWeight.bold)),
+              ),
+            ),
           if (selecting)
             IconButton(icon: const Icon(Icons.delete), tooltip: 'Delete selected', onPressed: _deleteSelected),
           if (selecting)
             IconButton(icon: const Icon(Icons.close), onPressed: () => setState(_selected.clear)),
         ],
       ),
-      body: _files.isEmpty
+      body: Column(children: [
+        if (_busyText.isNotEmpty) ...[
+          const LinearProgressIndicator(),
+          Padding(padding: const EdgeInsets.all(6), child: Text(_busyText)),
+        ],
+        Expanded(child: _files.isEmpty
           ? const Center(child: Text('No pictures in this folder.'))
           : GridView.builder(
               padding: const EdgeInsets.all(4),
@@ -124,7 +229,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   ]),
                 );
               },
-            ),
+            )),
+      ]),
     );
   }
 }
