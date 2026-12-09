@@ -109,8 +109,8 @@ export const downloadPcPack = (id) =>
   api.get(`/apps/${id}/pc-export`, { responseType: 'blob' });
 
 // ── Studio bundle (download / upload everything) ─────────────────────────────
-export const downloadBundle = () =>
-  api.get('/bundle/export', { responseType: 'blob' });
+export const downloadBundle = (appId) =>
+  api.get(`/bundle/export/${appId}`, { responseType: 'blob' });
 
 export const uploadBundle = (file) => {
   const form = new FormData();

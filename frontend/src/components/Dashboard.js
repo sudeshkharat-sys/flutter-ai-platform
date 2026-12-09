@@ -61,14 +61,14 @@ export default function Dashboard() {
     }
   };
 
-  // Download everything (apps, models, VIN data, images) as one zip
-  const handleDownloadBundle = async () => {
+  // Download one app (with its models, VIN data and images) as a zip
+  const handleDownloadBuild = async (id, name) => {
     try {
-      const r = await downloadBundle();
+      const r = await downloadBundle(id);
       const url = URL.createObjectURL(r.data);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'studio_bundle.zip';
+      a.download = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_build.zip`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -117,10 +117,6 @@ export default function Dashboard() {
           </p>
         </div>
         <div className="dash-actions-row">
-          <button className="btn-primary" onClick={handleDownloadBundle}>
-            <Download size={15} />
-            Download Build
-          </button>
           <button className="btn-primary" onClick={() => bundleInput.current.click()}>
             <Upload size={15} />
             Upload Build
@@ -210,6 +206,13 @@ export default function Dashboard() {
                   title="Rename app"
                 >
                   <Pencil size={16} />
+                </button>
+                <button
+                  className="app-card-delete-btn"
+                  onClick={() => handleDownloadBuild(app.id, app.name)}
+                  title="Download Build (this app with its models and data)"
+                >
+                  <Download size={16} />
                 </button>
                 <button
                   className="app-card-delete-btn"

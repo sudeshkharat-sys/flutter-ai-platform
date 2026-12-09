@@ -81,10 +81,26 @@ def relative_to_model_dir(path_text, asset_id):
 # --------------------------------------------------------------------------
 # Download
 # --------------------------------------------------------------------------
-@router.get("/export")
-def export_bundle(db: StateDBConnector = Depends(get_db_connector)):
-    apps = clean_rows(db.execute_query(ProjectQueries.GET_ALL_PROJECTS))
-    models = clean_rows(db.execute_query(ModelAssetQueries.GET_ALL_MODELS))
+def build_bundle(db, apps):
+    """Make the zip for the given apps (only their models and images)."""
+    # Models used by these apps
+    model_ids = []
+    for app in apps:
+        ids = app.get("model_asset_ids") or []
+        if isinstance(ids, str):
+            ids = json.loads(ids)
+        if app.get("model_asset_id"):
+            ids = ids + [app["model_asset_id"]]
+        for model_id in ids:
+            if model_id not in model_ids:
+                model_ids.append(model_id)
+
+    models = []
+    for model_id in model_ids:
+        models += db.execute_query(ModelAssetQueries.GET_MODEL_BY_ID, {"id": model_id})
+
+    apps = clean_rows(apps)
+    models = clean_rows(models)
     master = clean_rows(db.execute_query(MasterDataQueries.GET_ALL_MAPPINGS))
     engine = clean_rows(db.execute_query(EngineDataQueries.GET_ALL_MAPPINGS))
 
@@ -110,17 +126,29 @@ def export_bundle(db: StateDBConnector = Depends(get_db_connector)):
                     inside = file.relative_to(folder).as_posix()
                     zf.write(file, f"models/{asset['id']}/{inside}")
 
-        # Reference images
+        # Reference images: only the ones these apps use
+        apps_text = json.dumps(apps)
         if settings.reference_images_dir.exists():
             for file in settings.reference_images_dir.iterdir():
-                if file.is_file():
+                if file.is_file() and file.name in apps_text:
                     zf.write(file, f"reference_images/{file.name}")
 
     buffer.seek(0)
+    return buffer
+
+
+@router.get("/export/{app_id}")
+def export_one_app(app_id: str, db: StateDBConnector = Depends(get_db_connector)):
+    """Download Build for one app."""
+    rows = db.execute_query(ProjectQueries.GET_PROJECT_BY_ID, {"id": app_id})
+    if not rows:
+        raise HTTPException(status_code=404, detail="App project not found")
+
+    safe_name = re.sub(r"[^a-z0-9]+", "_", rows[0]["name"].lower()).strip("_") or "app"
     return StreamingResponse(
-        buffer,
+        build_bundle(db, rows),
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="studio_bundle.zip"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}_build.zip"'},
     )
 
 
