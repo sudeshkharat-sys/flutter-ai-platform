@@ -28,6 +28,12 @@ class ProjectQueries:
         WHERE id = :id
     """
     DELETE_PROJECT = "DELETE FROM app_projects WHERE id = :id"
+    # Used by the bundle import: never lower a build number, only raise it.
+    RAISE_BUILD_NUMBER = """
+        UPDATE app_projects
+        SET build_number = GREATEST(build_number, :build_number)
+        WHERE id = :id
+    """
     INCREMENT_BUILD_NUMBER = """
         UPDATE app_projects
         SET build_number = build_number + 1
