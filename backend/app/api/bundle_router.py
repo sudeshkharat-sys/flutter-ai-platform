@@ -11,14 +11,17 @@ The apps keep the same id, the same package name and (important) the same
 build number, so the new APK is a normal update of the old one on the phone
 and nothing on the phone is wiped.
 """
-import io
 import json
+import os
 import re
+import shutil
+import tempfile
 import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from app.config import settings
 from app.connectors.state_db import StateDBConnector
@@ -112,9 +115,11 @@ def build_bundle(db, apps):
         "engine_model_mappings": engine,
     }
 
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("data.json", json.dumps(data, indent=2))
+    # Written to a file on disk (not kept in memory): models can be hundreds of MB
+    temp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    temp_zip.close()
+    with zipfile.ZipFile(temp_zip.name, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("data.json", json.dumps(data, indent=2), compress_type=zipfile.ZIP_DEFLATED)
 
         # Model files
         for asset in models:
@@ -133,8 +138,7 @@ def build_bundle(db, apps):
                 if file.is_file() and file.name in apps_text:
                     zf.write(file, f"reference_images/{file.name}")
 
-    buffer.seek(0)
-    return buffer
+    return temp_zip.name
 
 
 @router.get("/export/{app_id}")
@@ -145,10 +149,12 @@ def export_one_app(app_id: str, db: StateDBConnector = Depends(get_db_connector)
         raise HTTPException(status_code=404, detail="App project not found")
 
     safe_name = re.sub(r"[^a-z0-9]+", "_", rows[0]["name"].lower()).strip("_") or "app"
-    return StreamingResponse(
-        build_bundle(db, rows),
+    zip_path = build_bundle(db, rows)
+    return FileResponse(
+        zip_path,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}_build.zip"'},
+        filename=f"{safe_name}_build.zip",
+        background=BackgroundTask(os.remove, zip_path),  # delete the temp file after sending
     )
 
 
@@ -172,7 +178,8 @@ def restore_files(zf, models):
             continue
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(zf.read(name))
+        with zf.open(name) as source, open(target, "wb") as out:
+            shutil.copyfileobj(source, out)
 
 
 def save_model_assets(db, models):
@@ -229,10 +236,20 @@ def save_apps(db, apps):
 
 
 @router.post("/import")
-async def import_bundle(file: UploadFile = File(...), db: StateDBConnector = Depends(get_db_connector)):
-    content = await file.read()
+def import_bundle(file: UploadFile = File(...), db: StateDBConnector = Depends(get_db_connector)):
+    # Save the upload to disk first (not into memory)
+    temp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
     try:
-        zf = zipfile.ZipFile(io.BytesIO(content))
+        shutil.copyfileobj(file.file, temp_zip)
+        temp_zip.close()
+        return restore_bundle(db, temp_zip.name)
+    finally:
+        os.remove(temp_zip.name)
+
+
+def restore_bundle(db, zip_path):
+    try:
+        zf = zipfile.ZipFile(zip_path)
         data = json.loads(zf.read("data.json"))
     except (zipfile.BadZipFile, KeyError, ValueError):
         raise HTTPException(status_code=400, detail="This is not a Studio bundle zip.")
@@ -246,7 +263,10 @@ async def import_bundle(file: UploadFile = File(...), db: StateDBConnector = Dep
     engine = data.get("engine_model_mappings", [])
 
     # Files first, then the database rows that point to them
-    restore_files(zf, models)
+    try:
+        restore_files(zf, models)
+    finally:
+        zf.close()  # must be closed, or Windows cannot delete the temp file
     save_model_assets(db, models)
     save_apps(db, apps)
 
