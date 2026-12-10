@@ -120,6 +120,11 @@ export const uploadBundle = (file) => {
   });
 };
 
+// ── Plants (name + shift times) ─────────────────────────────────────────────
+export const getPlants = () => api.get('/plants');
+export const savePlant = (plant) => api.post('/plants', plant);
+export const deletePlant = (name) => api.delete(`/plants/${encodeURIComponent(name)}`);
+
 // ── Reference Images ─────────────────────────────────────────────────────────
 export const uploadReferenceImage = (file) => {
   const form = new FormData();

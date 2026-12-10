@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getApp, getModels, buildAPK, downloadAPK, apkUrl, downloadPcPack, updateApp, uploadModel, getModelStatus, extractClasses, createApp, getMasterMappings, getEngineMappings, uploadReferenceImage, getReferenceImageUrl, uploadOcrModel, replaceModelPt } from '../api';
+import { getApp, getModels, buildAPK, downloadAPK, apkUrl, downloadPcPack, updateApp, uploadModel, getModelStatus, extractClasses, createApp, getMasterMappings, getEngineMappings, getPlants, savePlant, deletePlant, uploadReferenceImage, getReferenceImageUrl, uploadOcrModel, replaceModelPt } from '../api';
 import ConfirmModal from './ConfirmModal';
 
 const C = {
@@ -684,20 +684,41 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
   const isEngineLike = scanType === 'engine' || scanType === 'radiator';
   // Detection engine: 'default' (single target class) or 'multiclass'
   // (mandatory-class checklist + per-class OCR verification).
-  // Plant presets just fill in the shift start times; the times can be edited for any plant.
-  const PLANT_PRESETS = {
-    nashik:   { label: 'Nashik Plant 1', a: '07:00', b: '15:30', c: '00:00' },
-    haridwar: { label: 'Haridwar',       a: '06:00', b: '14:30', c: '23:10' },
-  };
-  const [plant, setPlant] = useState(existingApp?.app_settings?.plant || 'nashik');
+  // Plants (name + 3 shift start times) are saved on the backend. Picking one fills the times;
+  // the times can still be changed for this app only. "Save as plant" stores them for later apps.
+  const [plants, setPlants] = useState([]);
+  const [plant, setPlant] = useState(existingApp?.app_settings?.plant || 'Nashik Plant 1');
   const [shiftTimes, setShiftTimes] = useState(existingApp?.app_settings?.shift_times || { a: '07:00', b: '15:30', c: '00:00' });
-  const pickPlant = (key) => {
-    setPlant(key);
-    if (PLANT_PRESETS[key]) setShiftTimes({ a: PLANT_PRESETS[key].a, b: PLANT_PRESETS[key].b, c: PLANT_PRESETS[key].c });
+  const [newPlantName, setNewPlantName] = useState('');
+  useEffect(() => { getPlants().then(r => setPlants(r.data)).catch(() => {}); }, []);
+  const pickPlant = (name) => {
+    setPlant(name);
+    const p = plants.find(x => x.name === name);
+    if (p) setShiftTimes({ a: p.a, b: p.b, c: p.c });
   };
-  const changeShiftTime = (shift, value) => {
-    setPlant('custom');
-    setShiftTimes({ ...shiftTimes, [shift]: value });
+  const changeShiftTime = (shift, value) => setShiftTimes({ ...shiftTimes, [shift]: value });
+  const handleSavePlant = async () => {
+    const name = newPlantName.trim();
+    if (!name) { alert('Type a plant name first.'); return; }
+    if (!shiftTimes.a || !shiftTimes.b || !shiftTimes.c) { alert('Fill all three shift times.'); return; }
+    try {
+      const r = await savePlant({ name, ...shiftTimes });
+      setPlants(r.data);
+      setPlant(name);
+      setNewPlantName('');
+    } catch {
+      alert('Could not save the plant. Please try again.');
+    }
+  };
+  const handleDeletePlant = async () => {
+    if (!window.confirm(`Delete plant "${plant}" from the list? Apps already built keep their times.`)) return;
+    try {
+      const r = await deletePlant(plant);
+      setPlants(r.data);
+      setPlant('');
+    } catch {
+      alert('Could not delete the plant.');
+    }
   };
   const [detectionMethod, setDetectionMethod] = useState(existingApp?.app_settings?.detection_method || 'default');
   const [selectedModelCodes, setSelectedModelCodes] = useState([]);
@@ -1625,9 +1646,9 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                   value={plant}
                   onChange={e => pickPlant(e.target.value)}
                 >
-                  <option value="nashik">Nashik Plant 1</option>
-                  <option value="haridwar">Haridwar</option>
-                  <option value="custom">Custom</option>
+                  {plant && !plants.some(p => p.name === plant) && <option value={plant}>{plant}</option>}
+                  {!plant && <option value="">Select plant...</option>}
+                  {plants.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
                 </select>
                 <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                   {['a', 'b', 'c'].map(k => (
@@ -1645,6 +1666,22 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                 <p style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>
                   Each shift runs until the next one starts. Shift C runs until Shift A starts the next morning. Use 00:00 for C if it starts at midnight.
                 </p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                  <input
+                    style={{ ...inputStyle, flex: 1 }}
+                    placeholder="New plant name (uses the times above)"
+                    value={newPlantName}
+                    onChange={e => setNewPlantName(e.target.value)}
+                  />
+                  <button type="button" onClick={handleSavePlant} style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${C.accent}`, background: 'transparent', color: C.accent, fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>
+                    Save as plant
+                  </button>
+                  {plants.some(p => p.name === plant) && (
+                    <button type="button" onClick={handleDeletePlant} style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${C.border}`, background: 'transparent', color: C.muted, fontSize: 12, cursor: 'pointer' }}>
+                      Delete plant
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div>

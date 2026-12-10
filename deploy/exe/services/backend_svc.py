@@ -35,6 +35,7 @@ def configure_env(
             "MODELS_DIR":    str(base_dir / "data" / "models"),
             "EXPORTS_DIR":   str(base_dir / "data" / "exports"),
             "REFERENCE_IMAGES_DIR": str(base_dir / "data" / "reference_images"),
+            "PLANTS_FILE":  str(base_dir / "data" / "plants.json"),
             # Build tools (used by build_apk.py and generator.py)
             "FLUTTER_ROOT":      str(flutter_root).replace("\\", "/"),
             "JAVA_HOME":         str(java_home),

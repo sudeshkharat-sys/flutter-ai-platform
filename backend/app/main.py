@@ -7,6 +7,7 @@ from app.api import models_router, apps_router, export_router, master_router
 from app.api import assets_router
 from app.api import engine_router
 from app.api import bundle_router
+from app.api import plants_router
 from app.config import settings
 from app.connectors.state_db import StateDBManager
 
@@ -93,6 +94,7 @@ app.include_router(master_router.router, prefix="/api/v1")
 app.include_router(assets_router.router, prefix="/api/v1")
 app.include_router(engine_router.router, prefix="/api/v1")
 app.include_router(bundle_router.router, prefix="/api/v1")
+app.include_router(plants_router.router, prefix="/api/v1")
 
 @app.get("/health")
 async def health():

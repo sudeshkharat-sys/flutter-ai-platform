@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     models_dir: Path = Path("./data/models")
     exports_dir: Path = Path("./data/exports")
     reference_images_dir: Path = Path("./data/reference_images")
+    plants_file: Path = Path("./data/plants.json")
     
     # PostgreSQL Settings
     POSTGRES_USER: str = "postgres"

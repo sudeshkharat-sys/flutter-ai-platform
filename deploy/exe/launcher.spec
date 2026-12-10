@@ -173,6 +173,7 @@ hiddenimports += [
     "app.api.assets_router",
     "app.api.engine_router",
     "app.api.bundle_router",
+    "app.api.plants_router",
     # Uvicorn internals
     "uvicorn.logging",
     "uvicorn.loops.auto",
