@@ -745,6 +745,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
 
   const [isReviewing, setIsReviewing] = useState(startAtReview);
   const [reviewData, setReviewData] = useState([]); 
+  const [showTaskImages, setShowTaskImages] = useState(false); // Task Images popup
   const [variantRow, setVariantRow] = useState(null); // index of the review row whose Country Variants popup is open
 
   useEffect(() => {
@@ -1528,7 +1529,14 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
             {isReviewing && <button onClick={() => setIsReviewing(false)} style={{ background: 'transparent', border: 'none', color: C.muted, cursor: 'pointer', display: 'flex', alignItems: 'center' }}><ArrowLeft size={20} /></button>}
             <h2 style={{ fontSize: 24, fontWeight: 800 }}>{isReviewing ? 'Review & Configure Tasks' : (existingApp ? 'Update Profile' : 'Create Profile')}</h2>
           </div>
-          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: C.muted, fontSize: 32, cursor: 'pointer' }}>×</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {isReviewing && (
+              <button onClick={() => setShowTaskImages(true)} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: `1px solid ${C.accent}`, background: 'transparent', color: C.accent, fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>
+                <ImageIcon size={14} /> Task Images
+              </button>
+            )}
+            <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: C.muted, fontSize: 32, cursor: 'pointer' }}>×</button>
+          </div>
         </div>
 
         {!isReviewing ? (
@@ -2301,6 +2309,13 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
           </>
         )}
       </div>
+      {showTaskImages && (
+        <TaskImagesModal
+          reviewData={reviewData}
+          models={models}
+          onChange={setReviewData}
+          onClose={() => setShowTaskImages(false)} />
+      )}
       {variantRow !== null && reviewData[variantRow] && (
         <CountryVariantsModal
           row={reviewData[variantRow]}
@@ -2317,6 +2332,130 @@ const tdStyle = { padding: '16px', verticalAlign: 'top' };
 const miniSelectStyle = { background: C.surface, border: `1px solid ${C.border}`, color: C.text, borderRadius: 6, padding: '4px 8px', fontSize: 12, outline: 'none' };
 
 
+
+// Popup: one row per UNIQUE task. Upload the image once here and it is put
+// on every VIN that uses the same task (so the same image is not picked again and again).
+function TaskImagesModal({ reviewData, models, onChange, onClose }) {
+  // Two tasks are the "same task" when model + class + instruction are the same
+  const taskKey = (ai) =>
+    `${ai.modelId || ''}|${ai.class || ''}|${(ai.instruction || '').trim().toLowerCase()}`;
+
+  // Build the list of unique tasks
+  const tasks = [];
+  reviewData.forEach((row) => {
+    (row.selectedAIModels || []).forEach((ai) => {
+      if (!ai.modelId) return; // task not configured yet
+      const key = taskKey(ai);
+      let found = tasks.find((t) => t.key === key);
+      if (!found) {
+        const model = models.find((m) => m.id === ai.modelId);
+        found = {
+          key,
+          title: ai.instruction || ai.class || 'Task',
+          modelName: model ? model.vision_project_name : '',
+          className: ai.class || '',
+          image: ai.referenceImage || null,
+          vins: [],
+        };
+        tasks.push(found);
+      }
+      if (!found.image && ai.referenceImage) found.image = ai.referenceImage;
+      if (!found.vins.includes(row.model_code)) found.vins.push(row.model_code);
+    });
+  });
+
+  // Put one image (or null to remove) on every VIN that has this task
+  const setTaskImage = (key, filename) => {
+    const newData = reviewData.map((row) => ({
+      ...row,
+      selectedAIModels: (row.selectedAIModels || []).map((ai) =>
+        ai.modelId && taskKey(ai) === key ? { ...ai, referenceImage: filename } : ai
+      ),
+    }));
+    onChange(newData);
+  };
+
+  const handleFile = async (key, file) => {
+    if (!file) return;
+    try {
+      const r = await uploadReferenceImage(file);
+      setTaskImage(key, r.data.filename);
+    } catch {
+      alert('Image upload failed. Please try again.');
+    }
+  };
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={onClose}>
+      <div style={{ background: '#1e1f26', color: '#eee', width: 'min(900px, 94vw)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', borderRadius: 14, padding: 22, boxShadow: '0 10px 40px #000a' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <div style={{ fontWeight: 900, fontSize: 16 }}>Task Images ({tasks.length} unique tasks)</div>
+          <button type="button" onClick={onClose} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid #8886', background: 'transparent', color: 'inherit', cursor: 'pointer' }}>Done</button>
+        </div>
+        <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 12 }}>
+          Upload one image per task. It is used for every VIN that has this task.
+        </div>
+
+        {/* overflow: auto gives both the vertical and the horizontal scroll bar */}
+        <div style={{ overflow: 'auto', border: '1px solid #8884', borderRadius: 10 }}>
+          <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: 13 }}>
+            <thead>
+              <tr style={{ textAlign: 'left', opacity: 0.7, fontSize: 11, textTransform: 'uppercase' }}>
+                <th style={{ padding: 10 }}>#</th>
+                <th style={{ padding: 10 }}>Task</th>
+                <th style={{ padding: 10 }}>Model / Class</th>
+                <th style={{ padding: 10 }}>Used in VINs</th>
+                <th style={{ padding: 10 }}>Image</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tasks.map((t, i) => (
+                <tr key={t.key} style={{ borderTop: '1px solid #8884', verticalAlign: 'top' }}>
+                  <td style={{ padding: 10 }}>{i + 1}</td>
+                  <td style={{ padding: 10, fontWeight: 700 }}>{t.title}</td>
+                  <td style={{ padding: 10 }}>{t.modelName}{t.className ? ` / ${t.className}` : ''}</td>
+                  <td style={{ padding: 10, maxWidth: 220 }}>
+                    <span style={{ fontWeight: 700 }}>{t.vins.length}</span>
+                    <div style={{ fontSize: 11, opacity: 0.7, wordBreak: 'break-word' }}>{t.vins.join(', ')}</div>
+                  </td>
+                  <td style={{ padding: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <label htmlFor={`task-img-${i}`} style={{ cursor: 'pointer' }} title={t.image ? 'Change image' : 'Upload image'}>
+                        {t.image ? (
+                          <img src={getReferenceImageUrl(t.image)} alt="ref" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 6, border: '2px solid #dc143c' }} />
+                        ) : (
+                          <div style={{ width: 56, height: 56, border: '1px dashed #8886', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <ImageIcon size={20} />
+                          </div>
+                        )}
+                      </label>
+                      <input
+                        id={`task-img-${i}`}
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={(e) => { handleFile(t.key, e.target.files?.[0]); e.target.value = ''; }}
+                      />
+                      {t.image && (
+                        <button type="button" onClick={() => setTaskImage(t.key, null)}
+                          style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, border: '1px solid #8886', background: 'transparent', color: 'inherit', cursor: 'pointer' }}>
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {tasks.length === 0 && (
+                <tr><td colSpan={5} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>No tasks configured yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function ModelModal({ id, appIds, onClose }) {
   const [tab, setTab] = useState('library');

@@ -1,4 +1,4 @@
-import uuid
+import hashlib
 from pathlib import Path
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
@@ -16,11 +16,15 @@ async def upload_reference_image(file: UploadFile = File(...)):
     if ext not in {".jpg", ".jpeg", ".png", ".webp"}:
         raise HTTPException(status_code=400, detail="Only image files are allowed (jpg, png, webp).")
 
-    filename = f"{uuid.uuid4()}{ext}"
+    content = await file.read()
+
+    # Name the file after its content (hash), not a random id.
+    # Same image uploaded again = same name = stored only once.
+    filename = f"{hashlib.sha256(content).hexdigest()[:32]}{ext}"
     dest = settings.reference_images_dir / filename
 
-    content = await file.read()
-    dest.write_bytes(content)
+    if not dest.exists():
+        dest.write_bytes(content)
 
     return {"filename": filename}
 
