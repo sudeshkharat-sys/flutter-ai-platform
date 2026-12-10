@@ -105,7 +105,24 @@ class PostgresManager:
             f"Check log: {self.pg_log}"
         )
 
+    def wait_until_ready(self, seconds: int = 120) -> None:
+        """The port can be open while Postgres is still recovering after an unclean
+        shutdown ("the database system is starting up"). Wait until it really answers."""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            result = subprocess.run(
+                [self._bin("pg_isready.exe"), "-p", str(self.port), "-h", "127.0.0.1"],
+                capture_output=True,
+            )
+            if result.returncode == 0:
+                return
+            time.sleep(1)
+        raise RuntimeError(
+            f"PostgreSQL is not ready after {seconds} s. Check log: {self.pg_log}"
+        )
+
     def create_db(self) -> None:
+        self.wait_until_ready()
         env_pg = {
             "PGPASSWORD": self.db_password,
             "PATH": str(self.pg_bin),
@@ -124,7 +141,7 @@ class PostgresManager:
         )
         if "1" not in result.stdout:
             print(f"[postgres] Creating database '{self.db_name}' ...")
-            subprocess.run(
+            created = subprocess.run(
                 [
                     self._bin("createdb.exe"),
                     "-U", self.db_user,
@@ -133,9 +150,15 @@ class PostgresManager:
                 ],
                 env={**os.environ, **env_pg},
                 capture_output=True,
-                check=True,
+                text=True,
             )
-            print(f"[postgres] Database '{self.db_name}' created.")
+            if created.returncode == 0:
+                print(f"[postgres] Database '{self.db_name}' created.")
+            elif "already exists" in created.stderr:
+                print(f"[postgres] Database '{self.db_name}' already exists.")
+            else:
+                # Show the real reason instead of a bare "exit status 1"
+                raise RuntimeError(f"createdb failed: {created.stderr.strip()}")
         else:
             print(f"[postgres] Database '{self.db_name}' already exists.")
         sys.stdout.flush()
