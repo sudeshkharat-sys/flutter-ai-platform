@@ -569,8 +569,8 @@ class SyncService {
   // data matches what the inspector sees on the phone.
   String _shiftFor(DateTime dt) {
     final mins = dt.hour * 60 + dt.minute;
-    if (mins >= 420 && mins < 930) return 'A';
-    if (mins >= 930) return 'B';
+    if (mins >= {{ shift_a_start }} && mins < {{ shift_b_start }}) return 'A';
+    if (mins >= {{ shift_b_start }} && mins < {{ shift_c_start }}) return 'B';
     return 'C';
   }
 

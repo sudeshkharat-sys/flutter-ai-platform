@@ -11,6 +11,49 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 _KOTLIN_FALLBACK = "2.1.20"
 
 
+# Default shift start times (minutes after midnight), used when the app has none saved.
+# Shift A runs from "a" to "b", B from "b" to "c", C from "c" to the next "a".
+DEFAULT_SHIFTS = {"a": 420, "b": 930, "c": 1440}   # Nashik: 07:00, 15:30, 00:00
+
+
+def _mins_label(m):
+    m = m % 1440
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def _to_mins(text):
+    """'06:30' -> 390. Returns None if the text is not a valid HH:MM."""
+    try:
+        h, m = str(text).split(":")
+        h, m = int(h), int(m)
+        if 0 <= h < 24 and 0 <= m < 60:
+            return h * 60 + m
+    except Exception:
+        pass
+    return None
+
+
+def _plant_shifts(settings):
+    """Shift times chosen in the builder (settings["shift_times"] = {a, b, c} as HH:MM).
+    Missing or invalid -> the old Nashik times, so old apps do not change."""
+    st = settings.get("shift_times") or {}
+    a, b, c = _to_mins(st.get("a")), _to_mins(st.get("b")), _to_mins(st.get("c"))
+    if None in (a, b, c):
+        sh = DEFAULT_SHIFTS
+    else:
+        if c <= a:
+            c += 1440 if c == 0 else 0   # C starting at 00:00 means "end of day"
+        sh = {"a": a, "b": b, "c": c}
+        if not (sh["a"] < sh["b"] < sh["c"]):   # must be in order A < B < C
+            sh = DEFAULT_SHIFTS
+    return {
+        "shift_a_start": sh["a"], "shift_b_start": sh["b"], "shift_c_start": sh["c"],
+        "shift_a_label": f"{_mins_label(sh['a'])} – {_mins_label(sh['b'])}",
+        "shift_b_label": f"{_mins_label(sh['b'])} – {_mins_label(sh['c'])}",
+        "shift_c_label": f"{_mins_label(sh['c'])} – {_mins_label(sh['a'])}",
+    }
+
+
 def _logic_scan_type(t):
     """'radiator' scans use the engine code path; only labels differ."""
     return "engine" if t == "radiator" else t
@@ -385,6 +428,7 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         "trace_label": "Radiator Traceability" if _is_radiator(settings, is_combined_app, combined_capabilities) else "Engine No",
         "code_label": "Model Code" if _is_radiator(settings, is_combined_app, combined_capabilities) else "Engine Code",
         "app_settings": settings,
+        **_plant_shifts(settings),
         # Detection engine selector: 'default' (single-target flow) or
         # 'multiclass' (mandatory-class checklist + per-class OCR verification).
         "detection_method": settings.get("detection_method", "default"),

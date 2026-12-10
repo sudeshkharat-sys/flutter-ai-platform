@@ -136,8 +136,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   String _getShift(DateTime dt) {
     final int mins = dt.hour * 60 + dt.minute;
-    if (mins >= 420 && mins < 930) return 'A';
-    if (mins >= 930) return 'B';
+    // Shift times come from the plant chosen when the app was built
+    if (mins >= {{ shift_a_start }} && mins < {{ shift_b_start }}) return 'A';
+    if (mins >= {{ shift_b_start }} && mins < {{ shift_c_start }}) return 'B';
     return 'C';
   }
 
@@ -199,11 +200,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
   String _shiftTimeLabel(String shift) {
     switch (shift) {
       case 'A':
-        return '07:00 – 15:30';
+        return '{{ shift_a_label }}';
       case 'B':
-        return '15:30 – 00:00';
+        return '{{ shift_b_label }}';
       default:
-        return '00:00 – 07:00';
+        return '{{ shift_c_label }}';
     }
   }
 

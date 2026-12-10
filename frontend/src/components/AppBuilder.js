@@ -684,6 +684,21 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
   const isEngineLike = scanType === 'engine' || scanType === 'radiator';
   // Detection engine: 'default' (single target class) or 'multiclass'
   // (mandatory-class checklist + per-class OCR verification).
+  // Plant presets just fill in the shift start times; the times can be edited for any plant.
+  const PLANT_PRESETS = {
+    nashik:   { label: 'Nashik Plant 1', a: '07:00', b: '15:30', c: '00:00' },
+    haridwar: { label: 'Haridwar',       a: '06:00', b: '14:30', c: '23:10' },
+  };
+  const [plant, setPlant] = useState(existingApp?.app_settings?.plant || 'nashik');
+  const [shiftTimes, setShiftTimes] = useState(existingApp?.app_settings?.shift_times || { a: '07:00', b: '15:30', c: '00:00' });
+  const pickPlant = (key) => {
+    setPlant(key);
+    if (PLANT_PRESETS[key]) setShiftTimes({ a: PLANT_PRESETS[key].a, b: PLANT_PRESETS[key].b, c: PLANT_PRESETS[key].c });
+  };
+  const changeShiftTime = (shift, value) => {
+    setPlant('custom');
+    setShiftTimes({ ...shiftTimes, [shift]: value });
+  };
   const [detectionMethod, setDetectionMethod] = useState(existingApp?.app_settings?.detection_method || 'default');
   const [selectedModelCodes, setSelectedModelCodes] = useState([]);
   const [selectedEngineCodes, setSelectedEngineCodes] = useState([]);
@@ -1374,6 +1389,8 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
           app_type: isCombinedApp ? 'combined' : 'sequential',
           combined_capabilities: isCombinedApp ? combinedCapabilities : [],
           scan_type: scanType,
+          plant: plant,
+          shift_times: shiftTimes,
           detection_method: detectionMethod,
           skip_masterdata_validation: openScan,
           unmapped_code_auto_submit: autoSubmitUnmapped,
@@ -1599,6 +1616,35 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                   <option value="radiator">Radiator Scan (Model Code + Radiator Traceability)</option>
                   <option value="chakan">Chakan Plant (VIN_ModelCode_Garbage)</option>
                 </select>
+              </div>
+
+              <div>
+                <label style={labelStyle}>Plant / Shifts</label>
+                <select
+                  style={{ ...inputStyle, cursor: 'pointer' }}
+                  value={plant}
+                  onChange={e => pickPlant(e.target.value)}
+                >
+                  <option value="nashik">Nashik Plant 1</option>
+                  <option value="haridwar">Haridwar</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                  {['a', 'b', 'c'].map(k => (
+                    <div key={k} style={{ flex: 1 }}>
+                      <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>Shift {k.toUpperCase()} starts</div>
+                      <input
+                        type="time"
+                        style={{ ...inputStyle, width: '100%', boxSizing: 'border-box' }}
+                        value={shiftTimes[k]}
+                        onChange={e => changeShiftTime(k, e.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <p style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>
+                  Each shift runs until the next one starts. Shift C runs until Shift A starts the next morning. Use 00:00 for C if it starts at midnight.
+                </p>
               </div>
 
               <div>
