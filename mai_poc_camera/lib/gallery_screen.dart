@@ -73,7 +73,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   /// Asks which filter to apply to the photos that are about to be uploaded.
-  /// Returns 'normal' (only save the original), a filter name, 'all_colour', 'all_bw' or 'all' (both groups), null = cancel.
+  /// Returns 'normal' (only save the original), a filter name, 'all_colour', 'all_new', 'all_bw' or 'all' (every group), null = cancel.
   Future<String?> _askFilter() {
     return showDialog<String>(
       context: context,
@@ -86,7 +86,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
-            child: Text('COLOUR KEPT', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
+            child: Text('COLOUR KEPT (earlier)', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
           ),
           for (final f in lightFilters)
             SimpleDialogOption(
@@ -95,7 +95,20 @@ class _GalleryScreenState extends State<GalleryScreen> {
             ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'all_colour'),
-            child: const Text('ALL colour-kept filters'),
+            child: const Text('ALL colour-kept (earlier) filters'),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
+            child: Text('NEW FIXES', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
+          ),
+          for (final f in newFilters)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, f),
+              child: Text('${f.replaceAll('_', ' ')}  (original + a _$f copy)'),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'all_new'),
+            child: const Text('ALL new fixes'),
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
@@ -112,7 +125,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'all'),
-            child: const Text('EVERYTHING  (both groups, one copy per filter)'),
+            child: const Text('EVERYTHING  (all three groups, one copy per filter)'),
           ),
         ],
       ),
@@ -151,7 +164,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
               ? allLightFilters
               : filter == 'all_colour'
                   ? lightFilters
-                  : filter == 'all_bw'
+                  : filter == 'all_new'
+                      ? newFilters
+                      : filter == 'all_bw'
                       ? blackWhiteFilters
                       : [filter];
           for (final name in names) {
@@ -252,10 +267,20 @@ class _GalleryScreenState extends State<GalleryScreen> {
                     Image.file(file, fit: BoxFit.cover, cacheWidth: 300),
                     if (isFilterCopy(file.path))
                       Positioned(
-                        left: 4,
-                        bottom: 4,
-                        child: Text(filterLabel(file.path),
-                            style: const TextStyle(color: Colors.yellowAccent, fontSize: 11, fontWeight: FontWeight.bold)),
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          color: Colors.black87,
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                          // FittedBox shrinks a long name (GRAY FLAT CLAHE) to fit instead of cutting it
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(filterLabel(file.path),
+                                style: const TextStyle(color: Colors.yellowAccent, fontSize: 12, fontWeight: FontWeight.bold)),
+                          ),
+                        ),
                       ),
                     if (picked)
                       Container(

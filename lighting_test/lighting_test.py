@@ -30,8 +30,10 @@ Versions made (all keep color except gray and bw):
     flat_edge                    flat with a bilateral light map (keeps hard shadow edges)
     gray_world                   white balance only
 
-Two groups (choose with --group, or the Group box in the window):
-    colour   fixes that keep the colours: gamma, clahe, flat, flat_clahe, retinex + all the extra fixes
+Three groups (choose with --group, or the Group box in the window):
+    colour   earlier fixes that keep the colours: gamma, clahe, flat, flat_clahe, retinex
+    new      the 8 newer fixes (also colour kept): sk_clahe, rolling_ball, homomorphic, flash_fix,
+             shadow_lift, light_balance, flat_edge, gray_world
     bw       black-and-white (monochrome) versions
     all      everything (default)
 
@@ -65,19 +67,21 @@ METHODS = ["original", "gray", "bw", "gamma", "clahe", "flat", "flat_clahe", "re
 from more_filters import NEW_METHODS, NEW_MAKERS
 METHODS = METHODS + NEW_METHODS
 
-# Two groups so the two kinds are never mixed up when you check by eye:
-#   colour  = the fix changes the light but KEEPS the colours (the new fixes are in here)
+# Three groups so the kinds are never mixed up when you check by eye:
+#   colour  = the earlier fixes that KEEP the colours (gamma, clahe, flat, flat_clahe, retinex)
+#   new     = the 8 newer fixes from more_filters.py (they keep the colours too)
 #   bw      = the result is a black-and-white (monochrome) picture
-# "original" is in both, to compare against.
+# "original" is in every group, to compare against.
 BW_METHODS = ["gray", "bw", "red_ch", "green_ch", "blue_ch", "value", "lightness",
               "gray_flat", "gray_clahe", "gray_flat_clahe", "stretch", "edges"]
-COLOUR_METHODS = [m for m in METHODS if m != "original" and m not in BW_METHODS]
+COLOUR_METHODS = [m for m in METHODS if m != "original" and m not in BW_METHODS and m not in NEW_METHODS]
 GROUPS = {
     "all": METHODS,
     "colour": ["original"] + COLOUR_METHODS,
+    "new": ["original"] + NEW_METHODS,
     "bw": ["original"] + BW_METHODS,
 }
-GROUP_NAMES = {"all": "All", "colour": "Colour kept", "bw": "Black & white"}
+GROUP_NAMES = {"all": "All", "colour": "Colour kept (earlier)", "new": "New fixes (8)", "bw": "Black & white"}
 
 
 # ---------- helpers: work on the brightness (L) channel so the colors stay ----------
@@ -275,8 +279,8 @@ def main():
     parser = argparse.ArgumentParser(description="Try light fixes on photos and compare them.")
     parser.add_argument("--images", required=True, help="folder with your photos")
     parser.add_argument("--out", default="results", help="folder for the results")
-    parser.add_argument("--group", default="all", choices=["all", "colour", "bw"],
-                        help="which versions to make: colour (colours kept), bw (black and white) or all (default)")
+    parser.add_argument("--group", default="all", choices=["all", "colour", "new", "bw"],
+                        help="which versions to make: colour (earlier colour-kept fixes), new (the 8 newer fixes), bw (black and white) or all (default)")
     parser.add_argument("--model", default="", help="optional YOLO .pt to run on every version")
     parser.add_argument("--conf", type=float, default=0.5, help="model confidence (default 0.5)")
     parser.add_argument("--roi-black", default="", help="x,y,w,h of a box on a black part")

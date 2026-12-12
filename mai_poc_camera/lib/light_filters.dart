@@ -15,8 +15,9 @@ import 'flat_filter.dart';
 // This is close to the Python versions, not identical (Python works on the LAB L channel).
 // "flat" is the exact copy of the Python version from flat_filter.dart.
 //
-// Two groups, so they are never mixed up:
-//   lightFilters       = colour kept (the fix changes the light, the colours stay)
+// Three groups, so they are never mixed up:
+//   lightFilters       = colour kept, the earlier fixes (the light changes, the colours stay)
+//   newFilters         = colour kept, the newer fixes (4 of the 8 from lighting_test/more_filters.py)
 //   blackWhiteFilters  = the result is a black-and-white (monochrome) picture
 //
 // Not ported (heavy / need a library): sk_clahe, rolling_ball, homomorphic, flat_edge, lightness, edges.
@@ -29,6 +30,11 @@ const List<String> lightFilters = [
   'gamma',
   'clahe',
   'retinex',
+];
+
+/// The newer fixes (colours kept). The other 4 of the 8 (sk_clahe, rolling_ball, homomorphic,
+/// flat_edge) are PC only for now: check them in the lighting test window first.
+const List<String> newFilters = [
   'flash_fix',
   'shadow_lift',
   'light_balance',
@@ -50,7 +56,7 @@ const List<String> blackWhiteFilters = [
 ];
 
 /// Every filter of both groups.
-const List<String> allLightFilters = [...lightFilters, ...blackWhiteFilters];
+const List<String> allLightFilters = [...lightFilters, ...newFilters, ...blackWhiteFilters];
 
 /// True when the file name ends with _<filter>.jpg (a copy made by one of the filters).
 bool isFilterCopy(String path) => _filterOf(path) != '';

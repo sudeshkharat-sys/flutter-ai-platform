@@ -479,12 +479,14 @@ class App:
             self.refs["strip"].append(thumb)
             cell = tk.Frame(self.strip_inner, bd=3, relief="solid" if m == self.method else "flat")
             cell.pack(side="left", padx=3)
+            # name ABOVE the picture, so it can never be cut off at the bottom of the strip
+            tk.Label(cell, text=m, font=("Segoe UI", 9, "bold")).pack()
             pic = tk.Label(cell, image=thumb)
             pic.pack()
-            tk.Label(cell, text=m).pack()
             pic.bind("<Button-1>", lambda e, name=m: self.on_method_changed(name))
         self.strip_inner.update_idletasks()
-        self.strip_canvas.configure(scrollregion=self.strip_canvas.bbox("all"))
+        box = self.strip_canvas.bbox("all")
+        self.strip_canvas.configure(scrollregion=box, height=(box[3] + 8) if box else THUMB + 50)
 
     def check_tab1(self):
         path = self.current_path()
