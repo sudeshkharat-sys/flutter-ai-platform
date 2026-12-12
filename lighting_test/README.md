@@ -42,3 +42,12 @@ python score_filters.py --images clean_photos --roi-black 100,80,60,60 --roi-gra
 
 `--albu` also makes random albumentations shadow / sun-flare versions in `score_out/fake` to run the model on
 (`python lighting_test.py --images score_out/fake --model best.pt`). The fake effects are a rough guide only: confirm on real photos.
+
+## Two groups: colour kept / black & white
+So the two kinds are never mixed up when you check by eye:
+- **Colour kept**: the fix changes the light but the colours stay (gamma, clahe, flat, flat_clahe, retinex + all the extra fixes in `more_filters.py`).
+- **Black & white (monochrome)**: gray, bw, red_ch, green_ch, blue_ch, value, lightness, gray_flat, gray_clahe, gray_flat_clahe, stretch, edges.
+
+Command line: `python lighting_test.py --images my_photos --out results --group colour` (or `bw`, default `all`).
+Window (`run_ui.bat`): pick **Group** (All / Colour kept / Black & white) next to Strength.
+Phone (MAI POC Camera): the camera strip has two buttons, **Colour kept** and **Black & white**, and the filters of that group; Upload photo lists the two groups with an "ALL" option for each (and EVERYTHING).

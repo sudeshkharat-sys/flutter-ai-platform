@@ -25,7 +25,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import cv2
 
-from lighting_test import METHODS, MAKERS, make_sheet
+from lighting_test import METHODS, MAKERS, GROUPS, GROUP_NAMES, make_sheet
 
 MAX_SIDE = 1000          # big photos are shrunk first so the window cannot run out of memory
 BIG = (420, 300)         # size of the two big pictures (tab 1)
@@ -80,6 +80,7 @@ class App:
         self.labels_file_names = []   # from labels.txt: used to name detections by index
         self.boxes = {"black": DEFAULT_BOX, "gray": DEFAULT_BOX}
         self.method = "flat"
+        self.methods = GROUPS["all"]      # the versions shown now (changed by the Group box)
         self.strength = 1.0
         self.refs = {}            # keeps PhotoImages alive
 
@@ -119,6 +120,12 @@ class App:
 
         row2 = tk.Frame(self.root)
         row2.pack(fill="x", padx=8)
+        tk.Label(row2, text="Group:").pack(side="left")
+        self.group_var = tk.StringVar(value=GROUP_NAMES["all"])
+        self.group_box = ttk.Combobox(row2, textvariable=self.group_var, values=list(GROUP_NAMES.values()),
+                                      state="readonly", width=14)
+        self.group_box.pack(side="left", padx=(2, 12))
+        self.group_box.bind("<<ComboboxSelected>>", lambda e: self.on_group_changed())
         tk.Label(row2, text="Strength:").pack(side="left")
         self.strength_scale = ttk.Scale(row2, from_=0, to=100, length=220, command=lambda v: None)
         self.strength_scale.set(100)
@@ -182,7 +189,7 @@ class App:
         self.gray_box.bind("<<ComboboxSelected>>", lambda e: self.refresh())
         tk.Label(pick, text="Show fix:").pack(side="left", padx=(14, 2))
         self.t2_method_var = tk.StringVar(value=self.method)
-        self.t2_method_box = ttk.Combobox(pick, textvariable=self.t2_method_var, values=METHODS,
+        self.t2_method_box = ttk.Combobox(pick, textvariable=self.t2_method_var, values=self.methods,
                                           state="readonly", width=12)
         self.t2_method_box.pack(side="left")
         self.t2_method_box.bind("<<ComboboxSelected>>", lambda e: self.on_method_changed(self.t2_method_var.get()))
@@ -341,7 +348,7 @@ class App:
         self.save_pictures([self.method])
 
     def save_all_fixes(self):
-        self.save_pictures(METHODS)
+        self.save_pictures(self.methods)
 
     # ---------------- helpers ----------------
     def path_of(self, name):
@@ -411,6 +418,16 @@ class App:
         self.strength_label.config(text=f"{int(self.strength * 100)}%")
         self.refresh()
 
+    def on_group_changed(self):
+        name = self.group_var.get()
+        key = next(k for k, v in GROUP_NAMES.items() if v == name)
+        self.methods = GROUPS[key]
+        self.t2_method_box.config(values=self.methods)
+        if self.method not in self.methods:
+            self.method = self.methods[1] if len(self.methods) > 1 else self.methods[0]
+            self.t2_method_var.set(self.method)
+        self.refresh()
+
     def on_method_changed(self, method):
         self.method = method
         self.t2_method_var.set(method)
@@ -457,7 +474,7 @@ class App:
         for child in self.strip_inner.winfo_children():
             child.destroy()
         self.refs["strip"] = []
-        for m in METHODS:
+        for m in self.methods:
             thumb = to_tk(fit(self.shown(path, m), (THUMB, THUMB)))
             self.refs["strip"].append(thumb)
             cell = tk.Frame(self.strip_inner, bd=3, relief="solid" if m == self.method else "flat")
@@ -520,7 +537,7 @@ class App:
 
         before = difference("original")
         results = []
-        for m in METHODS:
+        for m in self.methods:
             d = difference(m)
             if d >= before + 8:
                 word = "BETTER"
@@ -547,7 +564,7 @@ class App:
         path = self.current_path()
         if not path:
             return
-        items = [(m, self.shown(path, m)) for m in METHODS]
+        items = [(m, self.shown(path, m)) for m in self.methods]
         sheet = make_sheet(items, columns=4, tile_width=300)
         self.refs["sheet"] = to_tk(sheet)
         self.all_canvas.delete("all")

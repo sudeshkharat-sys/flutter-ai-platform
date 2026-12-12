@@ -12,7 +12,7 @@ Pictures are saved in `/storage/emulated/0/MAI_POC_Camera/<folder>/` on the phon
 
 Buttons on the camera screen
 - lock icon (top): locks exposure and focus, so all pictures are lit the same way
-- filter strip (bottom, above the red button): **normal** or one light fix: `flat`, `gamma`, `clahe`, `retinex`, `flash_fix`, `shadow_lift`, `light_balance`, `gray_world` (swipe the strip). With a fix, each picture also saves `<name>_<fix>.jpg`. The original stays. `flat` is the same as in lighting_test; the others follow `lighting_test/more_filters.py` (close, not identical; retinex differs most).
+- filter strip (bottom, above the red button): **normal** or one light fix: `flat`, `gamma`, `clahe`, `retinex`, `flash_fix`, `shadow_lift`, `light_balance`, `gray_world` (swipe the strip; two buttons above it switch between **Colour kept** and **Black & white** filters: gray, bw, red_ch, green_ch, blue_ch, value, gray_flat, gray_clahe, gray_flat_clahe, stretch). With a fix, each picture also saves `<name>_<fix>.jpg`. The original stays. `flat` is the same as in lighting_test; the others follow `lighting_test/more_filters.py` (close, not identical; retinex differs most).
 - flash icon (top): flash is OFF by default (flash is what makes black look gray)
 - undo icon (bottom left): deletes the last picture you took
 

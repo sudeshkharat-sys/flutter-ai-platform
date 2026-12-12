@@ -73,7 +73,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   /// Asks which filter to apply to the photos that are about to be uploaded.
-  /// Returns 'normal' (only save the original), a filter name from lightFilters, or 'all' (every filter), null = cancel.
+  /// Returns 'normal' (only save the original), a filter name, 'all_colour', 'all_bw' or 'all' (both groups), null = cancel.
   Future<String?> _askFilter() {
     return showDialog<String>(
       context: context,
@@ -84,14 +84,35 @@ class _GalleryScreenState extends State<GalleryScreen> {
             onPressed: () => Navigator.pop(context, 'normal'),
             child: const Text('Normal  (save the original only)'),
           ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
+            child: Text('COLOUR KEPT', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
+          ),
           for (final f in lightFilters)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, f),
               child: Text('${f.replaceAll('_', ' ')}  (original + a _$f copy)'),
             ),
           SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'all_colour'),
+            child: const Text('ALL colour-kept filters'),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
+            child: Text('BLACK & WHITE', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
+          ),
+          for (final f in blackWhiteFilters)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, f),
+              child: Text('${f.replaceAll('_', ' ')}  (original + a _$f copy)'),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'all_bw'),
+            child: const Text('ALL black & white filters'),
+          ),
+          SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'all'),
-            child: const Text('ALL filters  (original + one copy per filter, to compare)'),
+            child: const Text('EVERYTHING  (both groups, one copy per filter)'),
           ),
         ],
       ),
@@ -126,7 +147,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
         final target = File('${widget.folderPath}/${widget.folderName}_${stamp}_up.jpg');
         await target.writeAsBytes(bytes);
         if (filter != 'normal') {
-          final names = filter == 'all' ? lightFilters : [filter];
+          final names = filter == 'all'
+              ? allLightFilters
+              : filter == 'all_colour'
+                  ? lightFilters
+                  : filter == 'all_bw'
+                      ? blackWhiteFilters
+                      : [filter];
           for (final name in names) {
             if (mounted) setState(() => _busyText = '$name filter ${i + 1} of ${picked.length}...');
             final fixed = await makeFilteredJpg(bytes, name);

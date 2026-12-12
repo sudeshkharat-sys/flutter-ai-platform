@@ -26,6 +26,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _flashOn = false;     // flash is OFF by default: flash is what changes black into gray
   bool _locked = false;      // exposure + focus locked, so every picture is lit the same way
   bool _blink = false;
+  String _group = 'colour';  // which filter group the strip shows: 'colour' (colours kept) or 'bw' (black and white)
   String _filter = 'normal'; // 'normal' = original only; or a name from lightFilters = also save a <name>_<filter>.jpg copy
   int _failsInRow = 0;       // pictures that failed one after another (burst stops after 3)
   File? _lastFile;
@@ -194,7 +195,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (file == null) return;
     try {
       if (await file.exists()) await file.delete();
-      for (final f in lightFilters) {
+      for (final f in allLightFilters) {
         final copy = File(file.path.replaceAll(RegExp(r'\.jpg$'), '_$f.jpg'));
         if (await copy.exists()) await copy.delete();
       }
@@ -302,10 +303,26 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
               // filter strip, like a normal camera app: pick the filter just above the shutter
+              // two groups, so colour-kept fixes and black-and-white versions are never mixed up
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (final g in const ['colour', 'bw'])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: ChoiceChip(
+                      label: Text(g == 'colour' ? 'Colour kept' : 'Black & white'),
+                      selected: _group == g,
+                      selectedColor: Colors.lightBlueAccent,
+                      onSelected: (_) => setState(() {
+                        _group = g;
+                        _filter = 'normal'; // a filter of the other group is not valid here
+                      }),
+                    ),
+                  ),
+              ]),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(children: [
-                  for (final f in const ['normal', ...lightFilters])
+                  for (final f in ['normal', ...(_group == 'colour' ? lightFilters : blackWhiteFilters)])
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: ChoiceChip(

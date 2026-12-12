@@ -30,6 +30,11 @@ Versions made (all keep color except gray and bw):
     flat_edge                    flat with a bilateral light map (keeps hard shadow edges)
     gray_world                   white balance only
 
+Two groups (choose with --group, or the Group box in the window):
+    colour   fixes that keep the colours: gamma, clahe, flat, flat_clahe, retinex + all the extra fixes
+    bw       black-and-white (monochrome) versions
+    all      everything (default)
+
 How to run (from this folder)
     python lighting_test.py --images my_photos --out results
     python lighting_test.py --images my_photos --out results --model best.pt
@@ -59,6 +64,20 @@ METHODS = ["original", "gray", "bw", "gamma", "clahe", "flat", "flat_clahe", "re
 # extra light fixes (see more_filters.py)
 from more_filters import NEW_METHODS, NEW_MAKERS
 METHODS = METHODS + NEW_METHODS
+
+# Two groups so the two kinds are never mixed up when you check by eye:
+#   colour  = the fix changes the light but KEEPS the colours (the new fixes are in here)
+#   bw      = the result is a black-and-white (monochrome) picture
+# "original" is in both, to compare against.
+BW_METHODS = ["gray", "bw", "red_ch", "green_ch", "blue_ch", "value", "lightness",
+              "gray_flat", "gray_clahe", "gray_flat_clahe", "stretch", "edges"]
+COLOUR_METHODS = [m for m in METHODS if m != "original" and m not in BW_METHODS]
+GROUPS = {
+    "all": METHODS,
+    "colour": ["original"] + COLOUR_METHODS,
+    "bw": ["original"] + BW_METHODS,
+}
+GROUP_NAMES = {"all": "All", "colour": "Colour kept", "bw": "Black & white"}
 
 
 # ---------- helpers: work on the brightness (L) channel so the colors stay ----------
@@ -256,18 +275,21 @@ def main():
     parser = argparse.ArgumentParser(description="Try light fixes on photos and compare them.")
     parser.add_argument("--images", required=True, help="folder with your photos")
     parser.add_argument("--out", default="results", help="folder for the results")
+    parser.add_argument("--group", default="all", choices=["all", "colour", "bw"],
+                        help="which versions to make: colour (colours kept), bw (black and white) or all (default)")
     parser.add_argument("--model", default="", help="optional YOLO .pt to run on every version")
     parser.add_argument("--conf", type=float, default=0.5, help="model confidence (default 0.5)")
     parser.add_argument("--roi-black", default="", help="x,y,w,h of a box on a black part")
     parser.add_argument("--roi-gray", default="", help="x,y,w,h of a box on a gray part")
     args = parser.parse_args()
+    methods = GROUPS[args.group]
 
     names = sorted(f for f in os.listdir(args.images) if f.lower().endswith((".jpg", ".jpeg", ".png", ".bmp")))
     if not names:
         print(f"No images found in {args.images}")
         return
     os.makedirs(args.out, exist_ok=True)
-    for method in METHODS:
+    for method in methods:
         os.makedirs(os.path.join(args.out, "versions", method), exist_ok=True)
 
     model = None
@@ -277,7 +299,7 @@ def main():
 
     black_box, gray_box = parse_box(args.roi_black), parse_box(args.roi_gray)
     rows = []
-    gaps = {m: [] for m in METHODS}
+    gaps = {m: [] for m in methods}
 
     for name in names:
         img = cv2.imread(os.path.join(args.images, name))
@@ -287,7 +309,7 @@ def main():
         stem = os.path.splitext(name)[0]
         print(f"\n{name}")
         sheet_items = []
-        for method in METHODS:
+        for method in methods:
             version = MAKERS[method](img)
             cv2.imwrite(os.path.join(args.out, "versions", method, stem + ".jpg"), version)
             shown = version
@@ -315,7 +337,7 @@ def main():
 
     if black_box and gray_box:
         print("\nAverage gap (gray minus black brightness) over all images - bigger = easier to tell apart:")
-        for method in METHODS:
+        for method in methods:
             if gaps[method]:
                 print(f"  {method:<11}{sum(gaps[method]) / len(gaps[method]):+.1f}")
 

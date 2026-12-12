@@ -15,7 +15,11 @@ import 'flat_filter.dart';
 // This is close to the Python versions, not identical (Python works on the LAB L channel).
 // "flat" is the exact copy of the Python version from flat_filter.dart.
 //
-// Not ported (heavy / need a library): sk_clahe, rolling_ball, homomorphic, flat_edge.
+// Two groups, so they are never mixed up:
+//   lightFilters       = colour kept (the fix changes the light, the colours stay)
+//   blackWhiteFilters  = the result is a black-and-white (monochrome) picture
+//
+// Not ported (heavy / need a library): sk_clahe, rolling_ball, homomorphic, flat_edge, lightness, edges.
 // Add them only if the PC test (score_filters.py) shows they win.
 // ---------------------------------------------------------------------------------------------
 
@@ -31,21 +35,38 @@ const List<String> lightFilters = [
   'gray_world',
 ];
 
+/// Black-and-white (monochrome) versions.
+const List<String> blackWhiteFilters = [
+  'gray',
+  'bw',
+  'red_ch',
+  'green_ch',
+  'blue_ch',
+  'value',
+  'gray_flat',
+  'gray_clahe',
+  'gray_flat_clahe',
+  'stretch',
+];
+
+/// Every filter of both groups.
+const List<String> allLightFilters = [...lightFilters, ...blackWhiteFilters];
+
 /// True when the file name ends with _<filter>.jpg (a copy made by one of the filters).
-bool isFilterCopy(String path) {
-  for (final f in lightFilters) {
-    if (path.endsWith('_$f.jpg')) return true;
+bool isFilterCopy(String path) => _filterOf(path) != '';
+
+/// The filter name a saved copy was made with ('' if it is not a filter copy).
+/// The LONGEST match wins: gray_flat must not be read as flat.
+String _filterOf(String path) {
+  var best = '';
+  for (final f in allLightFilters) {
+    if (path.endsWith('_$f.jpg') && f.length > best.length) best = f;
   }
-  return false;
+  return best;
 }
 
 /// 'flash_fix' -> 'FLASH FIX' (for the small label in the gallery)
-String filterLabel(String path) {
-  for (final f in lightFilters) {
-    if (path.endsWith('_$f.jpg')) return f.replaceAll('_', ' ').toUpperCase();
-  }
-  return '';
-}
+String filterLabel(String path) => _filterOf(path).replaceAll('_', ' ').toUpperCase();
 
 // ---------- helpers ----------
 
@@ -335,8 +356,126 @@ img.Image _grayWorld(img.Image src) {
   return out;
 }
 
-/// Applies one filter (by name from lightFilters) to a picture.
+// ---------- black-and-white versions ----------
+
+/// A gray picture (r = g = b) from one brightness value per pixel.
+img.Image _grayImage(Float32List values, int w, int h) {
+  final out = img.Image(width: w, height: h, numChannels: 3);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final v = values[y * w + x].clamp(0, 255).round();
+      out.setPixelRgb(x, y, v, v, v);
+    }
+  }
+  return out;
+}
+
+/// One colour channel (0 = red, 1 = green, 2 = blue) or the brightest of the three (3 = value).
+Float32List _channel(img.Image src, int which) {
+  final out = Float32List(src.width * src.height);
+  var i = 0;
+  for (final p in src) {
+    if (which == 0) {
+      out[i] = p.r.toDouble();
+    } else if (which == 1) {
+      out[i] = p.g.toDouble();
+    } else if (which == 2) {
+      out[i] = p.b.toDouble();
+    } else {
+      out[i] = math.max(p.r, math.max(p.g, p.b)).toDouble();
+    }
+    i++;
+  }
+  return out;
+}
+
+/// Black / white with the Otsu threshold (the same idea as bw in lighting_test.py).
+Float32List _otsu(Float32List luma) {
+  final hist = List<double>.filled(256, 0);
+  for (final v in luma) {
+    hist[v.round().clamp(0, 255)] += 1;
+  }
+  final total = luma.length;
+  var sumAll = 0.0;
+  for (var i = 0; i < 256; i++) {
+    sumAll += i * hist[i];
+  }
+  var sumBack = 0.0, weightBack = 0.0, bestVar = -1.0;
+  var threshold = 128;
+  for (var t = 0; t < 256; t++) {
+    weightBack += hist[t];
+    if (weightBack == 0) continue;
+    final weightFront = total - weightBack;
+    if (weightFront == 0) break;
+    sumBack += t * hist[t];
+    final meanBack = sumBack / weightBack;
+    final meanFront = (sumAll - sumBack) / weightFront;
+    final between = weightBack * weightFront * (meanBack - meanFront) * (meanBack - meanFront);
+    if (between > bestVar) {
+      bestVar = between;
+      threshold = t;
+    }
+  }
+  final out = Float32List(luma.length);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = luma[i] > threshold ? 255.0 : 0.0;
+  }
+  return out;
+}
+
+/// Gray picture stretched from the darkest 2 percent to the brightest 2 percent.
+Float32List _stretch(Float32List luma) {
+  final hist = List<int>.filled(256, 0);
+  for (final v in luma) {
+    hist[v.round().clamp(0, 255)]++;
+  }
+  int at(double fraction) {
+    final goal = luma.length * fraction;
+    var run = 0;
+    for (var i = 0; i < 256; i++) {
+      run += hist[i];
+      if (run >= goal) return i;
+    }
+    return 255;
+  }
+
+  final low = at(0.02).toDouble();
+  final high = at(0.98).toDouble();
+  final range = math.max(high - low, 1.0);
+  final out = Float32List(luma.length);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = ((luma[i] - low) / range * 255.0).clamp(0.0, 255.0);
+  }
+  return out;
+}
+
+/// Applies one filter (by name from allLightFilters) to a picture.
 img.Image applyLightFilter(img.Image src, String name) {
+  final w0 = src.width;
+  final h0 = src.height;
+  switch (name) {
+    case 'gray':
+      return _grayImage(_luma(src), w0, h0);
+    case 'bw':
+      return _grayImage(_otsu(_luma(src)), w0, h0);
+    case 'red_ch':
+      return _grayImage(_channel(src, 0), w0, h0);
+    case 'green_ch':
+      return _grayImage(_channel(src, 1), w0, h0);
+    case 'blue_ch':
+      return _grayImage(_channel(src, 2), w0, h0);
+    case 'value':
+      return _grayImage(_channel(src, 3), w0, h0);
+    case 'stretch':
+      return _grayImage(_stretch(_luma(src)), w0, h0);
+    case 'gray_clahe':
+      return _grayImage(_clahe(_luma(src), w0, h0), w0, h0);
+    case 'gray_flat':
+      return flatFilterExact(_grayImage(_luma(src), w0, h0));
+    case 'gray_flat_clahe':
+      final flatGray = flatFilterExact(_grayImage(_luma(src), w0, h0));
+      return _grayImage(_clahe(_luma(flatGray), w0, h0), w0, h0);
+  }
   if (name == 'flat') return flatFilterExact(src);
   if (name == 'gray_world') return _grayWorld(src);
   final w = src.width;
