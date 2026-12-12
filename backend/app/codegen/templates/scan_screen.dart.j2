@@ -363,6 +363,22 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
   /// get waved through unnoticed. Records an OK inspection with no task
   /// and no photo, which syncs to the PC receiver exactly like any other
   /// result.
+  // The task list of this app (assets/models_manifest.json), read once.
+  List<dynamic>? _taskManifest;
+
+  /// True when at least one inspection task is set up for [code] in this app. Same test the
+  /// inspection screen (HomeScreen) makes: a task whose vehicle_code equals the code. A code can be
+  /// in the master data (so it is a "known" code) and still have no task in this app: without this
+  /// check such a scan opened an empty inspection page instead of the "No Inspection Required" Submit.
+  Future<bool> _hasTasksForCode(String code) async {
+    try {
+      _taskManifest ??= json.decode(await rootBundle.loadString('assets/models_manifest.json')) as List<dynamic>;
+      return _taskManifest!.any((t) => t is Map && t['vehicle_code'] == code && t['decision'] == null);
+    } catch (_) {
+      return true; // cannot read the task list: do not block the normal flow
+    }
+  }
+
   void _showUnmappedCodeDialog(String vin, String code) {
     _scannerController.stop();
     showDialog(
@@ -602,6 +618,13 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
 {% endif %}
         return;
       }
+{% if unmapped_code_auto_submit and not is_ocr_app %}
+      // Known code, but no task is set up for it in this app: same "No Inspection Required" Submit as an unknown code.
+      if (!await _hasTasksForCode(partNo)) {
+        _showUnmappedCodeDialog(engineSerial, partNo);
+        return;
+      }
+{% endif %}
 {% endif %}
     } else {
 {% if is_ocr_app and ocr_expected_length %}
@@ -697,6 +720,13 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
 {% endif %}
         return;
       }
+{% if unmapped_code_auto_submit and not is_ocr_app %}
+      // Known code, but no task is set up for it in this app: same "No Inspection Required" Submit as an unknown code.
+      if (!await _hasTasksForCode(partNo)) {
+        _showUnmappedCodeDialog(engineSerial, partNo);
+        return;
+      }
+{% endif %}
 {% endif %}
     } else {
 {% if is_ocr_app and ocr_expected_length %}
@@ -776,6 +806,13 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
 {% endif %}
       return;
     }
+{% if unmapped_code_auto_submit and not is_ocr_app %}
+    // Known code, but no task is set up for it in this app: same "No Inspection Required" Submit as an unknown code.
+    if (!await _hasTasksForCode(extractedModelCode)) {
+      _showUnmappedCodeDialog(vin, extractedModelCode);
+      return;
+    }
+{% endif %}
 {% endif %}
 
     if (!mounted) return;
@@ -871,6 +908,13 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
 {% endif %}
       return;
     }
+{% if unmapped_code_auto_submit and not is_ocr_app %}
+    // Known code, but no task is set up for it in this app: same "No Inspection Required" Submit as an unknown code.
+    if (!await _hasTasksForCode(extractedModelCode)) {
+      _showUnmappedCodeDialog(vin, extractedModelCode);
+      return;
+    }
+{% endif %}
 {% endif %}
 
     if (!mounted) return;
@@ -931,6 +975,13 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
 {% endif %}
       return;
     }
+{% if unmapped_code_auto_submit and not is_ocr_app %}
+    // Known code, but no task is set up for it in this app: same "No Inspection Required" Submit as an unknown code.
+    if (!await _hasTasksForCode(extractedModelCode)) {
+      _showUnmappedCodeDialog(vin, extractedModelCode);
+      return;
+    }
+{% endif %}
 {% endif %}
 
     if (!mounted) return;
