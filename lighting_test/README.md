@@ -26,3 +26,19 @@ Open `results/<name>_sheet.jpg` to compare the versions side by side. `results/s
 
 Versions: original, gray, bw (black/white), gamma, clahe, flat (light divided out), flat_clahe, retinex.
 Notes: `bw` can merge black and gray, `retinex` exaggerates contrast. Judge by eye and by what the model finds, not by the gap number alone.
+
+## More light fixes + fake flash / shadow test
+
+`more_filters.py` adds: `sk_clahe`, `rolling_ball` (scikit-image), `homomorphic`, `flash_fix`, `shadow_lift`, `light_balance`, `flat_edge`, `gray_world`.
+They appear in `lighting_test.py` automatically (sheet, gap table, model test). Install once: `pip install -r requirements.txt`.
+
+`score_filters.py` tests every fix with fake problems on a CLEAN photo: a glare patch on the black part (flash: black looks gray)
+and a dark patch on the gray part (shadow: gray looks black), then prints the black/gray gap per fix:
+
+```
+python score_filters.py --images clean_photos --roi-black 100,80,60,60 --roi-gray 300,80,60,60
+python score_filters.py --images clean_photos --roi-black 100,80,60,60 --roi-gray 300,80,60,60 --albu
+```
+
+`--albu` also makes random albumentations shadow / sun-flare versions in `score_out/fake` to run the model on
+(`python lighting_test.py --images score_out/fake --model best.pt`). The fake effects are a rough guide only: confirm on real photos.

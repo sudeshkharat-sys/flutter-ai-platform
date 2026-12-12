@@ -6,7 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import 'common.dart';
-import 'flat_filter.dart';
+import 'light_filters.dart';
 
 /// Shows the pictures of one folder inside the app.
 /// Tap = open big, long press = select several, bin = delete for good.
@@ -73,7 +73,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   /// Asks which filter to apply to the photos that are about to be uploaded.
-  /// Returns 'normal' (only save the original) or 'flat' (original + <name>_flat.jpg), null = cancel.
+  /// Returns 'normal' (only save the original), a filter name from lightFilters, or 'all' (every filter), null = cancel.
   Future<String?> _askFilter() {
     return showDialog<String>(
       context: context,
@@ -84,9 +84,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
             onPressed: () => Navigator.pop(context, 'normal'),
             child: const Text('Normal  (save the original only)'),
           ),
+          for (final f in lightFilters)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, f),
+              child: Text('${f.replaceAll('_', ' ')}  (original + a _$f copy)'),
+            ),
           SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'flat'),
-            child: const Text('Flat  (original + a _flat copy)'),
+            onPressed: () => Navigator.pop(context, 'all'),
+            child: const Text('ALL filters  (original + one copy per filter, to compare)'),
           ),
         ],
       ),
@@ -120,10 +125,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
         final stamp = DateTime.fromMillisecondsSinceEpoch(base + i).toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
         final target = File('${widget.folderPath}/${widget.folderName}_${stamp}_up.jpg');
         await target.writeAsBytes(bytes);
-        if (filter == 'flat') {
-          if (mounted) setState(() => _busyText = 'Flat filter ${i + 1} of ${picked.length}...');
-          final flat = await makeFlatJpg(bytes);
-          await File(target.path.replaceAll(RegExp(r'\.jpg$'), '_flat.jpg')).writeAsBytes(flat);
+        if (filter != 'normal') {
+          final names = filter == 'all' ? lightFilters : [filter];
+          for (final name in names) {
+            if (mounted) setState(() => _busyText = '$name filter ${i + 1} of ${picked.length}...');
+            final fixed = await makeFilteredJpg(bytes, name);
+            await File(target.path.replaceAll(RegExp(r'\.jpg$'), '_$name.jpg')).writeAsBytes(fixed);
+          }
         }
         done++;
       } catch (_) {
@@ -215,11 +223,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   onLongPress: () => setState(() => _selected.add(file.path)),
                   child: Stack(fit: StackFit.expand, children: [
                     Image.file(file, fit: BoxFit.cover, cacheWidth: 300),
-                    if (file.path.endsWith('_flat.jpg'))
-                      const Positioned(
+                    if (isFilterCopy(file.path))
+                      Positioned(
                         left: 4,
                         bottom: 4,
-                        child: Text('FLAT', style: TextStyle(color: Colors.yellowAccent, fontSize: 11, fontWeight: FontWeight.bold)),
+                        child: Text(filterLabel(file.path),
+                            style: const TextStyle(color: Colors.yellowAccent, fontSize: 11, fontWeight: FontWeight.bold)),
                       ),
                     if (picked)
                       Container(

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:permission_handler/permission_handler.dart';
+import 'light_filters.dart';
 
 // The red used in the other MAI apps.
 const int maiRedValue = 0xFFDC143C;
@@ -41,7 +42,7 @@ int countPhotos(String folderPath) {
   if (!dir.existsSync()) return 0;
   var count = 0;
   for (final item in dir.listSync()) {
-    if (item is File && item.path.toLowerCase().endsWith('.jpg') && !item.path.endsWith('_flat.jpg')) count++;
+    if (item is File && item.path.toLowerCase().endsWith('.jpg') && !isFilterCopy(item.path)) count++;
   }
   return count;
 }

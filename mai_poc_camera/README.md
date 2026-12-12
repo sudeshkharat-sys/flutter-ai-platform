@@ -12,13 +12,13 @@ Pictures are saved in `/storage/emulated/0/MAI_POC_Camera/<folder>/` on the phon
 
 Buttons on the camera screen
 - lock icon (top): locks exposure and focus, so all pictures are lit the same way
-- filter strip (bottom, above the red button): **Normal** or **Flat**. With Flat, each picture also saves `<name>_flat.jpg` (light evened out, same as `flat` in lighting_test). The original stays.
+- filter strip (bottom, above the red button): **normal** or one light fix: `flat`, `gamma`, `clahe`, `retinex`, `flash_fix`, `shadow_lift`, `light_balance`, `gray_world` (swipe the strip). With a fix, each picture also saves `<name>_<fix>.jpg`. The original stays. `flat` is the same as in lighting_test; the others follow `lighting_test/more_filters.py` (close, not identical; retinex differs most).
 - flash icon (top): flash is OFF by default (flash is what makes black look gray)
 - undo icon (bottom left): deletes the last picture you took
 
 BETA button (top right of the picture screen, the eye icon)
 - **Upload photo**: pick photos from the phone (any photo, for example one taken by another camera). Choose **Normal** (the original
-  is only copied into the folder, byte for byte, named `<folder>_<time>_up.jpg`) or **Flat** (also saves `<folder>_<time>_up_flat.jpg`,
+  is only copied into the folder, byte for byte, named `<folder>_<time>_up.jpg`) or one fix, or **ALL filters** (saves one `<folder>_<time>_up_<fix>.jpg` per fix, to compare; for example `_up_flat.jpg`,
   made by the same filter as the camera). Use it to run the SAME photo through the phone filter and the PC `lighting_test` window, then
   compare the two results with `lighting_test/compare_three.py`.
 

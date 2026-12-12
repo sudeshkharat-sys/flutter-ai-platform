@@ -22,6 +22,13 @@ Versions made (all keep color except gray and bw):
     gray_flat / gray_clahe / gray_flat_clahe   the gray picture with the same fixes
     stretch    gray picture stretched from darkest 2 percent to brightest 2 percent
     edges      only the outlines
+  extra light fixes (more_filters.py):
+    sk_clahe / rolling_ball      scikit-image CLAHE and rolling-ball background removal
+    homomorphic                  log + frequency filter, damps the slow light
+    flash_fix / shadow_lift      pull glare down / lift shadow up (flash: black->gray, shadow: gray->black)
+    light_balance                both of the above together
+    flat_edge                    flat with a bilateral light map (keeps hard shadow edges)
+    gray_world                   white balance only
 
 How to run (from this folder)
     python lighting_test.py --images my_photos --out results
@@ -48,6 +55,10 @@ import numpy as np
 METHODS = ["original", "gray", "bw", "gamma", "clahe", "flat", "flat_clahe", "retinex",
            "red_ch", "green_ch", "blue_ch", "value", "lightness",
            "gray_flat", "gray_clahe", "gray_flat_clahe", "stretch", "edges"]
+
+# extra light fixes (see more_filters.py)
+from more_filters import NEW_METHODS, NEW_MAKERS
+METHODS = METHODS + NEW_METHODS
 
 
 # ---------- helpers: work on the brightness (L) channel so the colors stay ----------
@@ -191,6 +202,7 @@ MAKERS = {
     "stretch": make_stretch,
     "edges": make_edges,
 }
+MAKERS.update(NEW_MAKERS)
 
 
 # ---------- extras ----------

@@ -1,4 +1,6 @@
 opencv-python
 numpy
+scikit-image
+albumentations
 # only needed when you use --model:
 ultralytics

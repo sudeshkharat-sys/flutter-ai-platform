@@ -4,7 +4,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
 import 'common.dart';
-import 'flat_filter.dart';
+import 'light_filters.dart';
 
 /// Camera screen: every picture is saved straight into the chosen folder.
 class CameraScreen extends StatefulWidget {
@@ -26,7 +26,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _flashOn = false;     // flash is OFF by default: flash is what changes black into gray
   bool _locked = false;      // exposure + focus locked, so every picture is lit the same way
   bool _blink = false;
-  bool _flatOn = false;      // also save a "flat" copy (light evened out) next to each picture
+  String _filter = 'normal'; // 'normal' = original only; or a name from lightFilters = also save a <name>_<filter>.jpg copy
   int _failsInRow = 0;       // pictures that failed one after another (burst stops after 3)
   File? _lastFile;
 
@@ -135,7 +135,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         await File(tempPath).copy(target.path);
         await File(tempPath).delete();
       }
-      if (_flatOn) await _saveFlatCopy(target);
+      if (_filter != 'normal') await _saveFilterCopy(target, _filter);
       if (!mounted) return;
       setState(() {
         _lastFile = target;
@@ -148,15 +148,15 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     }
   }
 
-  /// Saves <name>_flat.jpg next to the picture (the original stays as it is).
-  Future<void> _saveFlatCopy(File original) async {
+  /// Saves <name>_<filter>.jpg next to the picture (the original stays as it is).
+  Future<void> _saveFilterCopy(File original, String filter) async {
     try {
-      final flat = await makeFlatJpg(await original.readAsBytes());
-      final path = original.path.replaceAll(RegExp(r'\.jpg$'), '_flat.jpg');
-      await File(path).writeAsBytes(flat);
+      final fixed = await makeFilteredJpg(await original.readAsBytes(), filter);
+      final path = original.path.replaceAll(RegExp(r'\.jpg$'), '_$filter.jpg');
+      await File(path).writeAsBytes(fixed);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not make flat copy: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not make $filter copy: $e')));
       }
     }
   }
@@ -194,8 +194,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (file == null) return;
     try {
       if (await file.exists()) await file.delete();
-      final flatCopy = File(file.path.replaceAll(RegExp(r'\.jpg$'), '_flat.jpg'));
-      if (await flatCopy.exists()) await flatCopy.delete();
+      for (final f in lightFilters) {
+        final copy = File(file.path.replaceAll(RegExp(r'\.jpg$'), '_$f.jpg'));
+        if (await copy.exists()) await copy.delete();
+      }
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -300,18 +302,21 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
               // filter strip, like a normal camera app: pick the filter just above the shutter
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                for (final f in const ['Normal', 'Flat'])
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: ChoiceChip(
-                      label: Text(f),
-                      selected: _flatOn == (f == 'Flat'),
-                      selectedColor: Colors.yellowAccent,
-                      onSelected: (_) => setState(() => _flatOn = f == 'Flat'),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final f in const ['normal', ...lightFilters])
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: ChoiceChip(
+                        label: Text(f.replaceAll('_', ' ')),
+                        selected: _filter == f,
+                        selectedColor: Colors.yellowAccent,
+                        onSelected: (_) => setState(() => _filter = f),
+                      ),
                     ),
-                  ),
-              ]),
+                ]),
+              ),
               const SizedBox(height: 8),
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 SizedBox(
