@@ -550,6 +550,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       _addLog('--- Start Inference ---');
       final XFile image = await _cameraController!.takePicture();
       final bytes = await image.readAsBytes();
+      try { await File(image.path).delete(); } catch (_) {} // free the cache copy
 
       Size? imageSize;
       img.Image? orientedImage;
@@ -2145,6 +2146,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       _addLog('--- Start Inference ---');
       final XFile image = await _cameraController!.takePicture();
       final bytes = await image.readAsBytes();
+      try { await File(image.path).delete(); } catch (_) {} // free the cache copy
 
       Size? imageSize;
       img.Image? orientedImage;

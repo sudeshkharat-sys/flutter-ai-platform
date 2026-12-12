@@ -115,6 +115,7 @@ class _OcrScanScreenState extends State<OcrScanScreen> with WidgetsBindingObserv
     try {
       final file = await _controller!.takePicture();
       final bytes = await file.readAsBytes();
+      try { await File(file.path).delete(); } catch (_) {} // free the cache copy
       final result = await OcrRecognizer().recognize(bytes, truthValue: widget.truthValue);
 
       // Decode just for its width/height -- result.boxes are normalized

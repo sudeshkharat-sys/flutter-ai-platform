@@ -603,6 +603,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       } else {
         final XFile image = await _takeFullQualityPicture();
         bytes = await image.readAsBytes();
+        try { await File(image.path).delete(); } catch (_) {} // free the cache copy
       }
       final decodedRaw = img.decodeImage(bytes);
       final oriented = decodedRaw != null ? img.bakeOrientation(decodedRaw) : null;
@@ -1613,6 +1614,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       } else {
         final XFile image = await _takeFullQualityPicture();
         bytes = await image.readAsBytes();
+        try { await File(image.path).delete(); } catch (_) {} // free the cache copy
       }
 
       Size? imageSize;
@@ -3482,6 +3484,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       } else {
         final XFile image = await _takeFullQualityPicture();
         bytes = await image.readAsBytes();
+        try { await File(image.path).delete(); } catch (_) {} // free the cache copy
       }
       final decodedRaw = img.decodeImage(bytes);
       final oriented = decodedRaw != null ? img.bakeOrientation(decodedRaw) : null;
@@ -4409,6 +4412,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       } else {
         final XFile image = await _takeFullQualityPicture();
         bytes = await image.readAsBytes();
+        try { await File(image.path).delete(); } catch (_) {} // free the cache copy
       }
 
       Size? imageSize;

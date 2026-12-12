@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'dart:typed_data';
@@ -69,7 +70,9 @@ class CameraViewState extends State<CameraView> with WidgetsBindingObserver {
     
     try {
       final XFile file = await _controller!.takePicture();
-      return await file.readAsBytes();
+      final bytes = await file.readAsBytes();
+      try { await File(file.path).delete(); } catch (_) {} // free the cache copy
+      return bytes;
     } catch (e) {
       debugPrint("Error taking picture: $e");
       return null;

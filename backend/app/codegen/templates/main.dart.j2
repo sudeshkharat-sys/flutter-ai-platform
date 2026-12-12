@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'services/sync_service.dart';
@@ -14,9 +16,27 @@ import 'screens/scan_screen.dart';
 
 List<CameraDescription> cameras = [];
 
+// Camera photos (and other temp files) pile up in the app's cache folder and
+// slow the phone down until the user clears the cache by hand. Delete files
+// older than 1 day at every app start. Best-effort: never blocks the app.
+Future<void> _cleanOldCacheFiles() async {
+  try {
+    final dir = await getTemporaryDirectory();
+    final limit = DateTime.now().subtract(const Duration(days: 1));
+    await for (final item in dir.list(recursive: true, followLinks: false)) {
+      if (item is File) {
+        try {
+          if ((await item.lastModified()).isBefore(limit)) await item.delete();
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   cameras = await availableCameras();
+  unawaited(_cleanOldCacheFiles());
   // Best-effort liveness ping to any paired PC, independent of actual data
   // uploads -- lets the PC/viewer show "Online" based on real recent
   // reachability instead of only "when did data last arrive".
