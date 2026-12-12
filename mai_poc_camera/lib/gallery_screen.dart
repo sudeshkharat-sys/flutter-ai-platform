@@ -73,7 +73,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   /// Asks which filter to apply to the photos that are about to be uploaded.
-  /// Returns 'normal' (only save the original), a filter name, 'all_colour', 'all_new', 'all_bw' or 'all' (every group), null = cancel.
+  /// Returns 'normal' (only save the original), a filter name, 'all_new', 'all_newbw' or 'all' (the 8 new fixes in colour and in black and white), null = cancel.
   Future<String?> _askFilter() {
     return showDialog<String>(
       context: context,
@@ -86,20 +86,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
-            child: Text('COLOUR KEPT (earlier)', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
-          ),
-          for (final f in lightFilters)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, f),
-              child: Text('${f.replaceAll('_', ' ')}  (original + a _$f copy)'),
-            ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'all_colour'),
-            child: const Text('ALL colour-kept (earlier) filters'),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
-            child: Text('NEW FIXES', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
+            child: Text('NEW FIXES (colour kept)', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
           ),
           for (final f in newFilters)
             SimpleDialogOption(
@@ -108,24 +95,24 @@ class _GalleryScreenState extends State<GalleryScreen> {
             ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'all_new'),
-            child: const Text('ALL new fixes'),
+            child: const Text('ALL 8 new fixes (colour)'),
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(24, 8, 24, 4),
-            child: Text('BLACK & WHITE', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
+            child: Text('NEW FIXES (black & white)', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey)),
           ),
-          for (final f in blackWhiteFilters)
+          for (final f in newBwFilters)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, f),
               child: Text('${f.replaceAll('_', ' ')}  (original + a _$f copy)'),
             ),
           SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'all_bw'),
-            child: const Text('ALL black & white filters'),
+            onPressed: () => Navigator.pop(context, 'all_newbw'),
+            child: const Text('ALL 8 new fixes (black & white)'),
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'all'),
-            child: const Text('EVERYTHING  (all three groups, one copy per filter)'),
+            child: const Text('EVERYTHING  (16 copies: 8 colour + 8 black & white)'),
           ),
         ],
       ),
@@ -161,13 +148,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
         await target.writeAsBytes(bytes);
         if (filter != 'normal') {
           final names = filter == 'all'
-              ? allLightFilters
-              : filter == 'all_colour'
-                  ? lightFilters
-                  : filter == 'all_new'
-                      ? newFilters
-                      : filter == 'all_bw'
-                      ? blackWhiteFilters
+              ? [...newFilters, ...newBwFilters]
+              : filter == 'all_new'
+                  ? newFilters
+                  : filter == 'all_newbw'
+                      ? newBwFilters
                       : [filter];
           for (final name in names) {
             if (mounted) setState(() => _busyText = '$name filter ${i + 1} of ${picked.length}...');

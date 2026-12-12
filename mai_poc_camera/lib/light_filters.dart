@@ -19,6 +19,8 @@ import 'flat_filter.dart';
 //   lightFilters       = colour kept, the earlier fixes (the light changes, the colours stay)
 //   newFilters         = colour kept, the 8 newer fixes from lighting_test/more_filters.py
 //   blackWhiteFilters  = the result is a black-and-white (monochrome) picture
+//   newBwFilters       = the 8 new fixes turned black and white (<fix>_bw). The phone screens show only
+//                        newFilters + newBwFilters for now.
 //
 // Not ported: lightness, edges (black-and-white), flat_clahe. The 8 new fixes are all here, written by hand
 // (no OpenCV / scikit-image on the phone), so they are close to the PC versions, not identical.
@@ -59,8 +61,13 @@ const List<String> blackWhiteFilters = [
   'stretch',
 ];
 
-/// Every filter of both groups.
-const List<String> allLightFilters = [...lightFilters, ...newFilters, ...blackWhiteFilters];
+/// The same 8 new fixes, but the result is turned into a black-and-white (monochrome) picture.
+/// Name = <fix>_bw, saved as <picture>_<fix>_bw.jpg
+final List<String> newBwFilters = [for (final f in newFilters) '${f}_bw'];
+
+/// Every filter (the camera and Upload photo screens show only newFilters and newBwFilters for now;
+/// the earlier groups are kept here so old saved copies are still recognised and can be shown again).
+final List<String> allLightFilters = [...lightFilters, ...newFilters, ...blackWhiteFilters, ...newBwFilters];
 
 /// True when the file name ends with _<filter>.jpg (a copy made by one of the filters).
 bool isFilterCopy(String path) => _filterOf(path) != '';
@@ -668,6 +675,11 @@ Float32List _stretch(Float32List luma) {
 img.Image applyLightFilter(img.Image src, String name) {
   final w0 = src.width;
   final h0 = src.height;
+  // <fix>_bw = the colour fix first, then turned into a black-and-white picture
+  if (name.endsWith('_bw') && name != 'bw') {
+    final fixed = applyLightFilter(src, name.substring(0, name.length - 3));
+    return _grayImage(_luma(fixed), w0, h0);
+  }
   switch (name) {
     case 'gray':
       return _grayImage(_luma(src), w0, h0);

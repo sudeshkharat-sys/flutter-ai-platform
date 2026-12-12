@@ -26,8 +26,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _flashOn = false;     // flash is OFF by default: flash is what changes black into gray
   bool _locked = false;      // exposure + focus locked, so every picture is lit the same way
   bool _blink = false;
-  String _group = 'new';     // which filter group the strip shows: 'colour' (earlier, colours kept), 'new' (newer fixes) or 'bw' (black and white)
-  String _filter = 'normal'; // 'normal' = original only; or a name from lightFilters = also save a <name>_<filter>.jpg copy
+  String _group = 'new';     // which filter group the strip shows: 'colour' (earlier, colours kept), 'new' (the 8 new fixes) or 'newbw' (the same 8, black and white)
+  String _filter = 'normal'; // 'normal' = original only; or a name from newFilters / newBwFilters = also save a <name>_<filter>.jpg copy
   int _failsInRow = 0;       // pictures that failed one after another (burst stops after 3)
   File? _lastFile;
 
@@ -305,11 +305,11 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               // filter strip, like a normal camera app: pick the filter just above the shutter
               // two groups, so colour-kept fixes and black-and-white versions are never mixed up
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                for (final g in const ['colour', 'new', 'bw'])
+                for (final g in const ['new', 'newbw'])
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: ChoiceChip(
-                      label: Text(g == 'colour' ? 'Colour kept' : (g == 'new' ? 'New fixes' : 'Black & white')),
+                      label: Text(g == 'new' ? 'New fixes (colour)' : 'New fixes (black & white)'),
                       selected: _group == g,
                       selectedColor: Colors.lightBlueAccent,
                       onSelected: (_) => setState(() {
@@ -322,7 +322,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(children: [
-                  for (final f in ['normal', ...(_group == 'colour' ? lightFilters : (_group == 'new' ? newFilters : blackWhiteFilters))])
+                  for (final f in ['normal', ...(_group == 'new' ? newFilters : newBwFilters)])
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: ChoiceChip(

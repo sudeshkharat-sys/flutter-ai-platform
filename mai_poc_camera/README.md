@@ -12,13 +12,13 @@ Pictures are saved in `/storage/emulated/0/MAI_POC_Camera/<folder>/` on the phon
 
 Buttons on the camera screen
 - lock icon (top): locks exposure and focus, so all pictures are lit the same way
-- filter strip (bottom, above the red button): **normal** or one light fix. Three buttons above the strip pick the group: **Colour kept** (`flat`, `gamma`, `clahe`, `retinex`), **New fixes** (all 8: `sk_clahe`, `rolling_ball`, `homomorphic`, `flash_fix`, `shadow_lift`, `light_balance`, `flat_edge`, `gray_world`) and **Black & white** (`gray`, `bw`, `red_ch`, `green_ch`, `blue_ch`, `value`, `gray_flat`, `gray_clahe`, `gray_flat_clahe`, `stretch`). With a fix, each picture also saves `<name>_<fix>.jpg`. The original stays. `flat` is the same as in lighting_test; the others are hand-written Dart versions of `lighting_test/more_filters.py` (no OpenCV / scikit-image on the phone): close to the PC result, not identical (`sk_clahe` and `rolling_ball` differ most).
+- filter strip (bottom, above the red button): **normal** or one of the 8 new light fixes, in two groups picked by the two buttons above the strip: **New fixes (colour)** and **New fixes (black & white)**. Fixes: `sk_clahe`, `rolling_ball`, `homomorphic`, `flash_fix`, `shadow_lift`, `light_balance`, `flat_edge`, `gray_world`. The black & white group has the same 8, named `<fix>_bw`: the fix first, then turned into a gray picture (monochrome). With a fix, each picture also saves `<name>_<fix>.jpg` (or `_<fix>_bw.jpg`). The original stays. They are hand-written Dart versions of `lighting_test/more_filters.py` (no OpenCV / scikit-image on the phone): close to the PC result, not identical (`sk_clahe` and `rolling_ball` differ most). The earlier filters (`flat`, `gamma`, `clahe`, `retinex`, gray, bw, ...) are hidden on the phone for now but still in `light_filters.dart`.
 - flash icon (top): flash is OFF by default (flash is what makes black look gray)
 - undo icon (bottom left): deletes the last picture you took
 
 BETA button (top right of the picture screen, the eye icon)
 - **Upload photo**: pick photos from the phone (any photo, for example one taken by another camera). Choose **Normal** (the original
-  is only copied into the folder, byte for byte, named `<folder>_<time>_up.jpg`) or one fix, or **ALL filters** (saves one `<folder>_<time>_up_<fix>.jpg` per fix, to compare; for example `_up_flat.jpg`,
+  is only copied into the folder, byte for byte, named `<folder>_<time>_up.jpg`) or one of the 8 new fixes (colour or black & white), or **ALL 8 (colour)**, **ALL 8 (black & white)**, or **EVERYTHING** (16 copies, one `<folder>_<time>_up_<fix>.jpg` per fix, to compare; for example `_up_light_balance.jpg`,
   made by the same filter as the camera). Use it to run the SAME photo through the phone filter and the PC `lighting_test` window, then
   compare the two results with `lighting_test/compare_three.py`.
 
