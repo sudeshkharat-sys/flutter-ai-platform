@@ -79,6 +79,8 @@ def main():
     parser.add_argument("--roi-black", required=True, help="x,y,w,h of a box on a black part")
     parser.add_argument("--roi-gray", required=True, help="x,y,w,h of a box on a gray part")
     parser.add_argument("--out", default="score_out", help="folder for the fake photos and sheets")
+    parser.add_argument("--values", action="store_true",
+                        help="also print the ACTUAL black and gray brightness (0-255) of every fix in every case")
     parser.add_argument("--albu", action="store_true", help="also make albumentations random versions")
     args = parser.parse_args()
 
@@ -92,6 +94,7 @@ def main():
 
     conditions = ["clean", "flash", "shadow_hard", "shadow_soft"]
     gaps = {m: {c: [] for c in conditions} for m in METHODS}
+    values = {m: {c: [] for c in conditions} for m in METHODS}     # (black, gray) brightness
 
     for number, name in enumerate(names):
         clean = cv2.imread(os.path.join(args.images, name))
@@ -114,7 +117,10 @@ def main():
         for method in METHODS:
             for cond, fake in fakes.items():
                 version = MAKERS[method](fake)
-                gaps[method][cond].append(mean_brightness(version, gray_box) - mean_brightness(version, black_box))
+                black = mean_brightness(version, black_box)
+                gray = mean_brightness(version, gray_box)
+                gaps[method][cond].append(gray - black)
+                values[method][cond].append((black, gray))
 
         # sheet for the first photo with the worst case (flash) so you can look at it
         if number == 0:
@@ -136,6 +142,16 @@ def main():
     for method, avg, keep in rows:
         print(f"{method:<16}{avg['clean']:>+8.0f}{avg['flash']:>+8.0f}{avg['shadow_hard']:>+10.0f}"
               f"{avg['shadow_soft']:>+10.0f}{keep:>9.0f}")
+    if args.values:
+        print("\nACTUAL brightness (0-255) as black/gray in each case. Good fix: the clean column stays close to the original's,")
+        print("and the flash / shadow columns come back close to the clean column (black stays low, gray stays higher).")
+        print(f"\n{'filter':<16}" + "".join(f"{c:>16}" for c in conditions))
+        for method in METHODS:
+            line = f"{method:<16}"
+            for c in conditions:
+                pairs = np.array(values[method][c])
+                line += f"{pairs[:, 0].mean():>9.0f}/{pairs[:, 1].mean():<5.0f}"
+            print(line)
     print("\nbigger gap = easier to tell black from gray.  keep % near 100 or more = the fake light did no harm.")
     print(f"Fake photos: {fake_dir}   Sheets: {args.out}")
 
