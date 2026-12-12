@@ -404,7 +404,7 @@ class _{{ SC }}State extends State<{{ SC }}> with WidgetsBindingObserver {
               final inspectionId = await db.saveInspection(InspectionsCompanion.insert(vin: vin, modelCode: code));
               await db.saveTaskResult(TaskResultsCompanion.insert(
                 inspectionId: inspectionId,
-                taskName: 'no_task_mapped',
+                taskName: 'No inspection required',
                 className: 'N/A',
                 confidence: 1.0,
                 success: true,

@@ -650,6 +650,12 @@ class SyncService {
     for (final insp in unsynced) {
       final results = await db.getResultsForInspection(insp.id);
       final taskList = <Map<String, dynamic>>[];
+      // "No inspection required" = the operator submitted a code that is not
+      // in this app's code list (Auto-submit OK for unmapped codes). Keep the
+      // VIN and the scanned code as they are and say plainly in the name and
+      // variant columns that the code is not mapped, instead of leaving them
+      // blank, so the VIN's record is complete and easy to tell from a real check.
+      final notMapped = results.any((r) => r.taskName == 'No inspection required' || r.taskName == 'no_task_mapped');
 
       for (final r in results) {
         String? zipImagePath;
@@ -693,8 +699,8 @@ class SyncService {
         'inspectionId': insp.id,
         'vin': insp.vin,
         'modelCode': insp.modelCode,
-        'modelName': modelNames[insp.modelCode.toUpperCase()] ?? '',
-        'modelVariant': modelVariants[insp.modelCode.toUpperCase()] ?? '',
+        'modelName': modelNames[insp.modelCode.toUpperCase()] ?? (notMapped ? 'Not mapped' : ''),
+        'modelVariant': modelVariants[insp.modelCode.toUpperCase()] ?? (notMapped ? 'Not mapped' : ''),
         'createdAt': dt.toIso8601String(),
         'date': '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}',
         'time': '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}',
