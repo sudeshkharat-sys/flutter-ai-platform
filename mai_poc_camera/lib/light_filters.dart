@@ -17,10 +17,11 @@ import 'flat_filter.dart';
 //
 // Three groups, so they are never mixed up:
 //   lightFilters       = colour kept, the earlier fixes (the light changes, the colours stay)
-//   newFilters         = colour kept, the newer fixes (4 of the 8 from lighting_test/more_filters.py)
+//   newFilters         = colour kept, the 8 newer fixes from lighting_test/more_filters.py
 //   blackWhiteFilters  = the result is a black-and-white (monochrome) picture
 //
-// Not ported (heavy / need a library): sk_clahe, rolling_ball, homomorphic, flat_edge, lightness, edges.
+// Not ported: lightness, edges (black-and-white), flat_clahe. The 8 new fixes are all here, written by hand
+// (no OpenCV / scikit-image on the phone), so they are close to the PC versions, not identical.
 // Add them only if the PC test (score_filters.py) shows they win.
 // ---------------------------------------------------------------------------------------------
 
@@ -32,12 +33,15 @@ const List<String> lightFilters = [
   'retinex',
 ];
 
-/// The newer fixes (colours kept). The other 4 of the 8 (sk_clahe, rolling_ball, homomorphic,
-/// flat_edge) are PC only for now: check them in the lighting test window first.
+/// The 8 newer fixes (colours kept), same names as in lighting_test/more_filters.py.
 const List<String> newFilters = [
+  'sk_clahe',
+  'rolling_ball',
+  'homomorphic',
   'flash_fix',
   'shadow_lift',
   'light_balance',
+  'flat_edge',
   'gray_world',
 ];
 
@@ -219,16 +223,14 @@ Float32List _gamma(Float32List luma) {
   return out;
 }
 
-/// CLAHE: local contrast. 8x8 tiles, each tile gets its own histogram curve (limited so noise
-/// is not blown up), and every pixel mixes the curves of the 4 nearest tiles.
-Float32List _clahe(Float32List luma, int w, int h) {
-  const tiles = 8;
-  const clipFactor = 2.0;
-  final tw = (w / tiles).ceil();
-  final th = (h / tiles).ceil();
-  final curves = List.generate(tiles * tiles, (_) => Float32List(256));
-  for (var ty = 0; ty < tiles; ty++) {
-    for (var tx = 0; tx < tiles; tx++) {
+/// CLAHE: local contrast. The picture is cut into tiles (8x8 by default), each tile gets its own histogram
+/// curve (limited by clipFactor so noise is not blown up), and every pixel mixes the curves of the 4 nearest tiles.
+Float32List _clahe(Float32List luma, int w, int h, {int tilesX = 8, int tilesY = 8, double clipFactor = 2.0}) {
+  final tw = (w / tilesX).ceil();
+  final th = (h / tilesY).ceil();
+  final curves = List.generate(tilesX * tilesY, (_) => Float32List(256));
+  for (var ty = 0; ty < tilesY; ty++) {
+    for (var tx = 0; tx < tilesX; tx++) {
       final hist = List<double>.filled(256, 0);
       var total = 0;
       for (var y = ty * th; y < math.min(h, (ty + 1) * th); y++) {
@@ -251,7 +253,7 @@ Float32List _clahe(Float32List luma, int w, int h) {
         hist[i] += extra / 256;
       }
       var run = 0.0;
-      final curve = curves[ty * tiles + tx];
+      final curve = curves[ty * tilesX + tx];
       for (var i = 0; i < 256; i++) {
         run += hist[i];
         curve[i] = 255.0 * run / total;
@@ -260,20 +262,20 @@ Float32List _clahe(Float32List luma, int w, int h) {
   }
   final out = Float32List(luma.length);
   for (var y = 0; y < h; y++) {
-    final gy = ((y + 0.5) / th - 0.5).clamp(0, tiles - 1).toDouble();
+    final gy = ((y + 0.5) / th - 0.5).clamp(0, tilesY - 1).toDouble();
     final y0 = gy.floor();
-    final y1 = math.min(y0 + 1, tiles - 1);
+    final y1 = math.min(y0 + 1, tilesY - 1);
     final wy = gy - y0;
     for (var x = 0; x < w; x++) {
-      final gx = ((x + 0.5) / tw - 0.5).clamp(0, tiles - 1).toDouble();
+      final gx = ((x + 0.5) / tw - 0.5).clamp(0, tilesX - 1).toDouble();
       final x0 = gx.floor();
-      final x1 = math.min(x0 + 1, tiles - 1);
+      final x1 = math.min(x0 + 1, tilesX - 1);
       final wx = gx - x0;
       final v = luma[y * w + x].round().clamp(0, 255);
-      out[y * w + x] = curves[y0 * tiles + x0][v] * (1 - wy) * (1 - wx) +
-          curves[y0 * tiles + x1][v] * (1 - wy) * wx +
-          curves[y1 * tiles + x0][v] * wy * (1 - wx) +
-          curves[y1 * tiles + x1][v] * wy * wx;
+      out[y * w + x] = curves[y0 * tilesX + x0][v] * (1 - wy) * (1 - wx) +
+          curves[y0 * tilesX + x1][v] * (1 - wy) * wx +
+          curves[y1 * tilesX + x0][v] * wy * (1 - wx) +
+          curves[y1 * tilesX + x1][v] * wy * wx;
     }
   }
   return out;
@@ -358,6 +360,213 @@ img.Image _grayWorld(img.Image src) {
       (p.g * avg / g).clamp(0, 255).round(),
       (p.b * avg / b).clamp(0, 255).round(),
     );
+  }
+  return out;
+}
+
+// ---------- the other 4 of the 8 new fixes (same ideas as lighting_test/more_filters.py) ----------
+
+/// Gaussian blur of any float picture (separable, edges mirrored).
+Float32List _gaussBlur(Float32List src, int w, int h, double sigma) {
+  final rad = math.max(1, (3 * sigma).ceil());
+  final kernel = Float32List(2 * rad + 1);
+  var ksum = 0.0;
+  for (var i = -rad; i <= rad; i++) {
+    final v = math.exp(-(i * i) / (2 * sigma * sigma));
+    kernel[i + rad] = v;
+    ksum += v;
+  }
+  for (var i = 0; i < kernel.length; i++) {
+    kernel[i] /= ksum;
+  }
+  int mirror(int i, int n) {
+    if (n == 1) return 0;
+    while (i < 0 || i >= n) {
+      if (i < 0) i = -i;
+      if (i >= n) i = 2 * (n - 1) - i;
+    }
+    return i;
+  }
+
+  final tmp = Float32List(w * h);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      var sum = 0.0;
+      for (var j = -rad; j <= rad; j++) {
+        sum += src[y * w + mirror(x + j, w)] * kernel[j + rad];
+      }
+      tmp[y * w + x] = sum;
+    }
+  }
+  final out = Float32List(w * h);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      var sum = 0.0;
+      for (var j = -rad; j <= rad; j++) {
+        sum += tmp[mirror(y + j, h) * w + x] * kernel[j + rad];
+      }
+      out[y * w + x] = sum;
+    }
+  }
+  return out;
+}
+
+/// A small copy of the brightness (long side about [target] px) and the factor it was shrunk by.
+class _Small {
+  final Float32List data;
+  final int w, h, k;
+  _Small(this.data, this.w, this.h, this.k);
+}
+
+_Small _shrink(Float32List luma, int w, int h, int target) {
+  final k = math.max(1, (math.max(w, h) / target).ceil());
+  final sw = (w + k - 1) ~/ k;
+  final sh = (h + k - 1) ~/ k;
+  final small = Float32List(sw * sh);
+  final count = Float32List(sw * sh);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final s = (y ~/ k) * sw + (x ~/ k);
+      small[s] += luma[y * w + x];
+      count[s] += 1;
+    }
+  }
+  for (var i = 0; i < small.length; i++) {
+    small[i] /= count[i];
+  }
+  return _Small(small, sw, sh, k);
+}
+
+/// Stretches a small picture back to full size (bilinear). Values below 1 become 1.
+Float32List _stretchBack(_Small s, int w, int h) {
+  final out = Float32List(w * h);
+  for (var y = 0; y < h; y++) {
+    var fy = (y + 0.5) / s.k - 0.5;
+    fy = fy.clamp(0, s.h - 1).toDouble();
+    final y0 = fy.floor();
+    final y1 = math.min(y0 + 1, s.h - 1);
+    final wy = fy - y0;
+    for (var x = 0; x < w; x++) {
+      var fx = (x + 0.5) / s.k - 0.5;
+      fx = fx.clamp(0, s.w - 1).toDouble();
+      final x0 = fx.floor();
+      final x1 = math.min(x0 + 1, s.w - 1);
+      final wx = fx - x0;
+      final v = s.data[y0 * s.w + x0] * (1 - wy) * (1 - wx) +
+          s.data[y0 * s.w + x1] * (1 - wy) * wx +
+          s.data[y1 * s.w + x0] * wy * (1 - wx) +
+          s.data[y1 * s.w + x1] * wy * wx;
+      out[y * w + x] = v < 1.0 ? 1.0 : v;
+    }
+  }
+  return out;
+}
+
+/// Divides the light out: new = luma / light * average light.
+Float32List _divideLight(Float32List luma, Float32List light) {
+  var sum = 0.0;
+  for (final v in light) {
+    sum += v;
+  }
+  final mean = sum / light.length;
+  final out = Float32List(luma.length);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = (luma[i] / light[i] * mean).clamp(0.0, 255.0);
+  }
+  return out;
+}
+
+/// flat_edge: like flat, but the light is smoothed with a bilateral filter (3 passes), so hard
+/// shadow edges stay in the light and get divided out. A real black/gray border can go too: judge by eye.
+Float32List _flatEdge(Float32List luma, int w, int h) {
+  final small = _shrink(luma, w, h, 256);
+  const radius = 4; // 9 x 9 window
+  const sigmaSpace = 15.0;
+  const sigmaColor = 40.0;
+  final space = List<double>.generate(
+      (2 * radius + 1) * (2 * radius + 1),
+      (i) {
+        final dy = i ~/ (2 * radius + 1) - radius;
+        final dx = i % (2 * radius + 1) - radius;
+        return math.exp(-(dx * dx + dy * dy) / (2 * sigmaSpace * sigmaSpace));
+      });
+  final colour = List<double>.generate(256, (d) => math.exp(-(d * d) / (2 * sigmaColor * sigmaColor)));
+  var data = small.data;
+  for (var pass = 0; pass < 3; pass++) {
+    final next = Float32List(data.length);
+    for (var y = 0; y < small.h; y++) {
+      for (var x = 0; x < small.w; x++) {
+        final centre = data[y * small.w + x];
+        var sum = 0.0, weights = 0.0;
+        for (var dy = -radius; dy <= radius; dy++) {
+          final yy = (y + dy).clamp(0, small.h - 1);
+          for (var dx = -radius; dx <= radius; dx++) {
+            final xx = (x + dx).clamp(0, small.w - 1);
+            final v = data[yy * small.w + xx];
+            final wgt = space[(dy + radius) * (2 * radius + 1) + dx + radius] * colour[(v - centre).abs().round().clamp(0, 255)];
+            sum += v * wgt;
+            weights += wgt;
+          }
+        }
+        next[y * small.w + x] = sum / weights;
+      }
+    }
+    data = next;
+  }
+  data = _gaussBlur(data, small.w, small.h, math.max(small.w, small.h) * 0.04);
+  final light = _stretchBack(_Small(data, small.w, small.h, small.k), w, h);
+  return _divideLight(luma, light);
+}
+
+/// rolling_ball: the light under the part is estimated with a "ball" rolled under the brightness
+/// (a grey opening: smallest value, then largest value, in a big window), then divided out.
+/// The phone uses a square window instead of a round ball: close, not identical, to scikit-image.
+Float32List _rollingBall(Float32List luma, int w, int h) {
+  final small = _shrink(luma, w, h, 200);
+  final radius = 30; // 15 percent of the long side, like radius 60 on 400 px in Python
+  Float32List slide(Float32List src, bool horizontal, bool useMin) {
+    final out = Float32List(src.length);
+    for (var y = 0; y < small.h; y++) {
+      for (var x = 0; x < small.w; x++) {
+        var best = useMin ? double.infinity : double.negativeInfinity;
+        for (var j = -radius; j <= radius; j++) {
+          final xx = horizontal ? (x + j).clamp(0, small.w - 1) : x;
+          final yy = horizontal ? y : (y + j).clamp(0, small.h - 1);
+          final v = src[yy * small.w + xx];
+          if (useMin ? v < best : v > best) best = v;
+        }
+        out[y * small.w + x] = best;
+      }
+    }
+    return out;
+  }
+
+  var data = slide(slide(small.data, true, true), false, true); // erode
+  data = slide(slide(data, true, false), false, false); // dilate
+  data = _gaussBlur(data, small.w, small.h, 3.0);
+  final light = _stretchBack(_Small(data, small.w, small.h, small.k), w, h);
+  return _divideLight(luma, light);
+}
+
+/// homomorphic: in the log picture the slow light is damped (x0.5) and the detail kept (x1.5).
+/// Python does it with an FFT mask; this is the same thing with a Gaussian blur (about 3 px).
+Float32List _homomorphic(Float32List luma, int w, int h) {
+  final logL = Float32List(luma.length);
+  for (var i = 0; i < logL.length; i++) {
+    logL[i] = math.log(luma[i] + 1.0);
+  }
+  final low = _gaussBlur(logL, w, h, 1.0 / (2 * math.pi * 0.05));
+  final out = Float32List(luma.length);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = math.exp(0.5 * low[i] + 1.5 * (logL[i] - low[i])) - 1.0;
+  }
+  // stretch between the 1st and 99th percentile
+  final sorted = List<double>.generate(out.length ~/ 10 + 1, (i) => out[math.min(i * 10, out.length - 1)])..sort();
+  final lo = sorted[(sorted.length * 0.01).floor()];
+  final hi = sorted[math.min(sorted.length - 1, (sorted.length * 0.99).floor())];
+  final range = math.max(hi - lo, 1e-6);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = ((out[i] - lo) / range * 255.0).clamp(0.0, 255.0);
   }
   return out;
 }
@@ -497,6 +706,20 @@ img.Image applyLightFilter(img.Image src, String name) {
       break;
     case 'retinex':
       newLuma = _retinex(luma, w, h);
+      break;
+    case 'sk_clahe':
+      // scikit-image's CLAHE: tiles of (long side / 8) pixels, a looser clip limit than OpenCV's
+      final tile = math.max(1, math.max(w, h) ~/ 8);
+      newLuma = _clahe(luma, w, h, tilesX: (w / tile).ceil(), tilesY: (h / tile).ceil(), clipFactor: 5.12);
+      break;
+    case 'rolling_ball':
+      newLuma = _rollingBall(luma, w, h);
+      break;
+    case 'homomorphic':
+      newLuma = _homomorphic(luma, w, h);
+      break;
+    case 'flat_edge':
+      newLuma = _flatEdge(luma, w, h);
       break;
     case 'flash_fix':
       newLuma = _flashFix(luma, w, h);

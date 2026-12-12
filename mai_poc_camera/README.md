@@ -12,7 +12,7 @@ Pictures are saved in `/storage/emulated/0/MAI_POC_Camera/<folder>/` on the phon
 
 Buttons on the camera screen
 - lock icon (top): locks exposure and focus, so all pictures are lit the same way
-- filter strip (bottom, above the red button): **normal** or one light fix: `flat`, `gamma`, `clahe`, `retinex`, `flash_fix`, `shadow_lift`, `light_balance`, `gray_world` (swipe the strip; two buttons above it switch between **Colour kept** and **Black & white** filters: gray, bw, red_ch, green_ch, blue_ch, value, gray_flat, gray_clahe, gray_flat_clahe, stretch). With a fix, each picture also saves `<name>_<fix>.jpg`. The original stays. `flat` is the same as in lighting_test; the others follow `lighting_test/more_filters.py` (close, not identical; retinex differs most).
+- filter strip (bottom, above the red button): **normal** or one light fix. Three buttons above the strip pick the group: **Colour kept** (`flat`, `gamma`, `clahe`, `retinex`), **New fixes** (all 8: `sk_clahe`, `rolling_ball`, `homomorphic`, `flash_fix`, `shadow_lift`, `light_balance`, `flat_edge`, `gray_world`) and **Black & white** (`gray`, `bw`, `red_ch`, `green_ch`, `blue_ch`, `value`, `gray_flat`, `gray_clahe`, `gray_flat_clahe`, `stretch`). With a fix, each picture also saves `<name>_<fix>.jpg`. The original stays. `flat` is the same as in lighting_test; the others are hand-written Dart versions of `lighting_test/more_filters.py` (no OpenCV / scikit-image on the phone): close to the PC result, not identical (`sk_clahe` and `rolling_ball` differ most).
 - flash icon (top): flash is OFF by default (flash is what makes black look gray)
 - undo icon (bottom left): deletes the last picture you took
 
