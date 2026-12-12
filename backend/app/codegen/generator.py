@@ -678,6 +678,7 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         "lib/services/camera_prefs.dart": "camera_prefs.dart.j2",
         "lib/database/database.dart": "database.dart.j2",
         "lib/ml/detector.dart": "detector.dart.j2",
+        "lib/ml/light_filters.dart": "light_filters.dart.j2",
         "lib/ml/detection_result.dart": "detection_result.dart.j2",
         "lib/widgets/camera_view.dart": "camera_view.dart.j2",
         "lib/widgets/detection_overlay.dart": "detection_overlay.dart.j2",

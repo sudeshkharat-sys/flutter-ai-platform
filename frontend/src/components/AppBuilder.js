@@ -78,6 +78,24 @@ function carryOverClassRules(task, newModel) {
   task.classOcrConfig = cfg;
 }
 
+// Light filters a task can use (besides none and flat). Value = name used by the generated app
+// (light_filters.dart.j2). Same 8 fixes as lighting_test/more_filters.py; "_bw" = the same fix turned
+// into a black-and-white picture.
+const LIGHT_FIXES = [
+  ['sk_clahe', 'sk clahe (local contrast)'],
+  ['rolling_ball', 'rolling ball (background light)'],
+  ['homomorphic', 'homomorphic (damps slow light)'],
+  ['flash_fix', 'flash fix (glare: black looks gray)'],
+  ['shadow_lift', 'shadow lift (shadow: gray looks black)'],
+  ['light_balance', 'light balance (flash fix + shadow lift)'],
+  ['flat_edge', 'flat edge (keeps hard shadow edges)'],
+  ['gray_world', 'gray world (colour cast only)'],
+];
+const LIGHT_FILTER_GROUPS = [
+  { label: 'New fixes (colour kept)', options: LIGHT_FIXES.map(([value, label]) => ({ value, label })) },
+  { label: 'New fixes (black & white)', options: LIGHT_FIXES.map(([value, label]) => ({ value: `${value}_bw`, label: `${label} - black & white` })) },
+];
+
 const taskSig = (t) => `${t.modelId}|${t.instruction || ''}|${t.lightFilter || 'none'}|${[...(t.mandatoryClasses || [])].sort().join(',')}|${[...(t.ignoredClasses || [])].sort().join(',')}|${t.class || ''}`;
 let _uidSeq = 0;
 const newUid = () => `t${Date.now().toString(36)}${(_uidSeq++).toString(36)}`;
@@ -2053,6 +2071,11 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                           onChange={(e) => handleUpdateDefaultAI(idx, 'lightFilter', e.target.value)}>
                           <option value="none">None</option>
                           <option value="flat">Flat (evens out dark / bright patches)</option>
+                          {LIGHT_FILTER_GROUPS.map(group => (
+                            <optgroup key={group.label} label={group.label}>
+                              {group.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                            </optgroup>
+                          ))}
                         </select>
                       </div>
                     </div>
@@ -2303,6 +2326,11 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                   onChange={(e) => handleUpdateRowAI(rowIndex, aiIdx, 'lightFilter', e.target.value)}>
                                   <option value="none">Light filter: none</option>
                                   <option value="flat">Light filter: flat</option>
+                                  {LIGHT_FILTER_GROUPS.map(group => (
+                                    <optgroup key={group.label} label={group.label}>
+                                      {group.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                                    </optgroup>
+                                  ))}
                                 </select>
                               </div>
                               <div style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
