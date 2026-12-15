@@ -1696,15 +1696,14 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       _addLog("Pass: ${targetClasses.join(', ')}  Fail: ${failClasses.join(', ')}");
 
 {% if debug_filter %}
-      // Filter debug app: show the captured picture before and after the light filter, then go back to watching.
+      // Filter debug app: show the captured picture before and after the light filter first. When it is closed
+      // the normal inspection goes on below (boxes, OK / NOT OK, save), exactly like the real app.
       final debugImage = orientedImage;
       if (debugImage != null && mounted) {
         await Navigator.push(context, MaterialPageRoute(
           builder: (_) => FilterDebugScreen(image: debugImage, filterName: ModelManager.lightFilter),
         ));
-        if (mounted) setState(() => _isAnalyzing = false);
-        _startWatching();
-        return;
+        if (!mounted) return;
       }
 {% endif %}
       // At the timeout the last frame goes through the full image detection (as a photo would).
@@ -4496,15 +4495,14 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       _addLog("Target: ${targetClasses.join(', ')}");
 
 {% if debug_filter %}
-      // Filter debug app: show the captured picture before and after the light filter, then go back to watching.
+      // Filter debug app: show the captured picture before and after the light filter first. When it is closed
+      // the normal inspection goes on below (boxes, OK / NOT OK, save), exactly like the real app.
       final debugImage = orientedImage;
       if (debugImage != null && mounted) {
         await Navigator.push(context, MaterialPageRoute(
           builder: (_) => FilterDebugScreen(image: debugImage, filterName: ModelManager.lightFilter),
         ));
-        if (mounted) setState(() => _isAnalyzing = false);
-        _startWatching();
-        return;
+        if (!mounted) return;
       }
 {% endif %}
       final allDetections = live
