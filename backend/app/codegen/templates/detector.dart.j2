@@ -1315,6 +1315,17 @@ class ModelManager {
     return applyNewLightFilter(s, lightFilter);
   }
 
+  /// Filter debug app only: detect on the ORIGINAL picture (light filter switched off for this call).
+  Future<List<DetectionResult>> predictWithoutFilter(img.Image orientedImage) async {
+    final saved = lightFilter;
+    lightFilter = 'none';
+    try {
+      return await predictImage(orientedImage);
+    } finally {
+      lightFilter = saved;
+    }
+  }
+
 
   static int effectiveThreads() {
     final int cores = Platform.numberOfProcessors < 1 ? 1 : Platform.numberOfProcessors;

@@ -1,0 +1,271 @@
+// Filter debug screen (only in the "Filter Debug APK").
+// Shows the photo the user just took two times, side by side (like the sheet made by lighting_test.py):
+//   left  = original picture, detections found on it
+//   right = picture after the task's light filter, detections found on it
+// Below: every detection with its percentage, and how the percentage changed.
+// To try something new, change this one file and build a new debug APK.
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+import '../ml/detector.dart';
+import '../ml/detection_result.dart';
+
+class FilterDebugScreen extends StatefulWidget {
+  final img.Image image; // the photo, already turned the right way up
+  final String filterName; // light filter of the current task ('none' = no filter)
+
+  const FilterDebugScreen({super.key, required this.image, required this.filterName});
+
+  @override
+  State<FilterDebugScreen> createState() => _FilterDebugScreenState();
+}
+
+class _FilterDebugScreenState extends State<FilterDebugScreen> {
+  bool _loading = true;
+  String _error = '';
+  Uint8List? _beforeJpg;
+  Uint8List? _afterJpg;
+  List<DetectionResult> _beforeDets = [];
+  List<DetectionResult> _afterDets = [];
+  double _aspect = 1.0; // width / height of the picture
+
+  @override
+  void initState() {
+    super.initState();
+    // let the screen draw once (spinner), then do the slow work
+    WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+  }
+
+  Future<void> _run() async {
+    try {
+      final photo = widget.image;
+
+      // small copy for showing (boxes use 0..1 positions, so the size does not matter)
+      img.Image small = photo;
+      if (photo.width > 1024 || photo.height > 1024) {
+        small = photo.width >= photo.height
+            ? img.copyResize(photo, width: 1024)
+            : img.copyResize(photo, height: 1024);
+      }
+      final bool hasFilter = ModelManager.hasLightFilter;
+      final img.Image filtered = hasFilter ? ModelManager.applyFlatFilter(photo) : small;
+
+      final before = await ModelManager().predictWithoutFilter(photo);
+      final after = await ModelManager().predictImage(photo); // this one uses the task's filter
+
+      if (!mounted) return;
+      setState(() {
+        _aspect = small.width / small.height;
+        _beforeJpg = Uint8List.fromList(img.encodeJpg(small, quality: 88));
+        _afterJpg = Uint8List.fromList(img.encodeJpg(filtered, quality: 88));
+        _beforeDets = before;
+        _afterDets = after;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  String _pct(double c) => '${(c * 100).toStringAsFixed(0)}%';
+
+  /// Highest percentage of each class name.
+  Map<String, double> _bestPerClass(List<DetectionResult> dets) {
+    final Map<String, double> best = {};
+    for (final d in dets) {
+      if (d.confidence > (best[d.className] ?? 0)) best[d.className] = d.confidence;
+    }
+    return best;
+  }
+
+  Widget _picture(Uint8List? jpg, List<DetectionResult> dets) {
+    if (jpg == null) return const SizedBox();
+    return GestureDetector(
+      onTap: () => _openFull(jpg, dets),
+      child: AspectRatio(
+        aspectRatio: _aspect,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.memory(jpg, fit: BoxFit.fill, gaplessPlayback: true),
+            CustomPaint(painter: _BoxPainter(dets)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // full screen, pinch to zoom
+  void _openFull(Uint8List jpg, List<DetectionResult> dets) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+          body: Center(
+            child: InteractiveViewer(
+              maxScale: 8,
+              child: AspectRatio(
+                aspectRatio: _aspect,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.memory(jpg, fit: BoxFit.fill),
+                    CustomPaint(painter: _BoxPainter(dets)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _column(String title, Color color, Uint8List? jpg, List<DetectionResult> dets) {
+    final sorted = [...dets]..sort((a, b) => b.confidence.compareTo(a.confidence));
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13)),
+            const SizedBox(height: 4),
+            _picture(jpg, dets),
+            const SizedBox(height: 6),
+            Text('Detections: ${dets.length}',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+            const SizedBox(height: 4),
+            for (final d in sorted)
+              Text('${d.className}  ${_pct(d.confidence)}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _changes() {
+    final b = _bestPerClass(_beforeDets);
+    final a = _bestPerClass(_afterDets);
+    final names = {...b.keys, ...a.keys}.toList()..sort();
+    if (names.isEmpty) return const SizedBox();
+    final rows = <Widget>[];
+    for (final n in names) {
+      final bc = b[n];
+      final ac = a[n];
+      String text;
+      Color color = Colors.white70;
+      if (bc != null && ac != null) {
+        final diff = ((ac - bc) * 100).round();
+        text = '$n:  ${_pct(bc)}  ->  ${_pct(ac)}   (${diff >= 0 ? '+' : ''}$diff)';
+        color = diff > 0 ? Colors.greenAccent : (diff < 0 ? Colors.orangeAccent : Colors.white70);
+      } else if (ac != null) {
+        text = '$n:  not found  ->  ${_pct(ac)}   (found only after filter)';
+        color = Colors.greenAccent;
+      } else {
+        text = '$n:  ${_pct(bc!)}  ->  not found   (lost after filter)';
+        color = Colors.redAccent;
+      }
+      rows.add(Text(text, style: TextStyle(color: color, fontSize: 12)));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasFilter = ModelManager.hasLightFilter;
+    return Scaffold(
+      backgroundColor: const Color(0xFF12121A),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF1A1A24),
+        foregroundColor: Colors.white,
+        title: Text('Filter debug  (${widget.filterName})', style: const TextStyle(fontSize: 16)),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error.isNotEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text('Error: $_error', style: const TextStyle(color: Colors.redAccent)),
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!hasFilter)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Text('This task has no light filter, so both sides are the same.',
+                              style: TextStyle(color: Colors.amber, fontSize: 12)),
+                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _column('BEFORE (original)', Colors.lightBlueAccent, _beforeJpg, _beforeDets),
+                          _column('AFTER (${widget.filterName})', Colors.greenAccent, _afterJpg, _afterDets),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      const Text('Change per class (before -> after)',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                      const SizedBox(height: 4),
+                      _changes(),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.camera_alt, color: Colors.white),
+                          label: const Text('Take another photo', style: TextStyle(color: Colors.white)),
+                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC143C)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+    );
+  }
+}
+
+/// Draws the boxes and "class percent" on a picture. Box positions are 0..1.
+class _BoxPainter extends CustomPainter {
+  final List<DetectionResult> dets;
+  _BoxPainter(this.dets);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = Colors.yellowAccent
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    for (final d in dets) {
+      final rect = Rect.fromLTRB(
+        d.bbox.left * size.width,
+        d.bbox.top * size.height,
+        d.bbox.right * size.width,
+        d.bbox.bottom * size.height,
+      );
+      canvas.drawRect(rect, line);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '${d.className} ${(d.confidence * 100).toStringAsFixed(0)}%',
+          style: const TextStyle(
+              color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold, backgroundColor: Colors.yellowAccent),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(rect.left, rect.top - tp.height < 0 ? rect.top : rect.top - tp.height));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BoxPainter old) => old.dets != dets;
+}

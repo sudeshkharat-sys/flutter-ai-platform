@@ -144,10 +144,10 @@ export default function AppBuilder() {
     } catch { navigate('/'); }
   };
 
-  const handleStartBuild = async () => {
+  const handleStartBuild = async (debugFilter = false) => {
     setBuildLoading(true);
     try {
-      await buildAPK(id);
+      await buildAPK(id, debugFilter);
       await loadData();
     } catch (err) {
       alert(err.response?.data?.detail || "Failed to start build.");
@@ -485,8 +485,16 @@ export default function AppBuilder() {
 
           {/* 4. Build Status / Build APK (Bottom) */}
           <div style={{ background: C.surface2, borderRadius: 16, padding: 20, border: `1px solid ${C.border}`}}>
-            <button onClick={handleStartBuild} disabled={isBuilding || buildLoading} style={{ width: '100%', padding: '16px', borderRadius: 12, border: 'none', background: isBuilding ? C.border : 'linear-gradient(135deg, var(--accent), var(--accent2))', color: '#fff', fontWeight: 800, cursor: isBuilding ? 'not-allowed' : 'pointer' }}>
+            <button onClick={() => handleStartBuild(false)} disabled={isBuilding || buildLoading} style={{ width: '100%', padding: '16px', borderRadius: 12, border: 'none', background: isBuilding ? C.border : 'linear-gradient(135deg, var(--accent), var(--accent2))', color: '#fff', fontWeight: 800, cursor: isBuilding ? 'not-allowed' : 'pointer' }}>
               {isBuilding ? 'Compiling APK...' : 'Build Final APK'}
+            </button>
+            <button
+              onClick={() => handleStartBuild(true)}
+              disabled={isBuilding || buildLoading}
+              title="Same app, but after each photo it shows the original and the light-filtered picture side by side. Installs next to the real app."
+              style={{ width: '100%', marginTop: 8, padding: '10px', borderRadius: 12, border: `1px solid ${C.border}`, background: 'transparent', color: 'inherit', fontWeight: 700, cursor: isBuilding ? 'not-allowed' : 'pointer', fontSize: 13 }}
+            >
+              Build Filter Debug APK
             </button>
             {isBuilding && (
               <button
