@@ -40,6 +40,23 @@ filter (shrink to 1024, filter, JPEG 92) -> detector input stretched to model si
 boxes + NMS (0.45 same class, 0.85 other class) -> classifier on the best box of each classified class,
 cut from the ORIGINAL photo with the margin -> shorter side to model size, centre crop, RGB 0..1.
 
+## Models it can test
+| Model in the build | Supported |
+|---|---|
+| Detector | yes (stretch, or letterbox when the build has OCR, like the app) |
+| Segmentation | yes: outline polygons are drawn (same mask steps as the app) |
+| Classifier | yes: every label's percentage, crop, margin table, optional `.pt` compare |
+| OCR CRNN (whole text line + CTC) | yes, shows the picture the model saw |
+| OCR CNN (one character at a time, optional char-only detector) | yes, per-character result |
+| Whole-word model | yes, top 2 words with percentages |
+| Google ML Kit OCR | NO: it only exists on the phone. Classes using it are listed with a note |
+
+The models are told apart by their shapes, so the file names do not matter. Per-class OCR settings
+(engine, target text, exact/contains) come from the build's `models_manifest.json` and fill the
+"OCR per class" box, which you can edit.
+
 Small differences to the phone are possible (resize code is not byte for byte the same, the filters are
 the `lighting_test` Python versions). Boxes and percentages should be very close.
-Not supported: end-to-end detector exports ([1, N, 6]) and `_bw` filter names.
+Not supported: end-to-end detector exports ([1, N, 6]), `_bw` filter names and ML Kit.
+The OCR picture steps (histogram equalize, CLAHE, polarity, dot fusion) are copies of the Dart code, but the
+resize code differs slightly, so an OCR read can differ from the phone on a borderline picture.

@@ -850,6 +850,16 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         zf.writestr(f"{root}/assets/tester_config.json", json.dumps({
             "app_name": ctx["app_name"],
             "confidence_threshold": float(ctx["confidence_threshold"]),
+            "ocr_enabled": bool(ctx.get("ocr_enabled")),
+            "ocr_detector_threshold": float(ctx.get("ocr_detector_threshold", ctx["confidence_threshold"])),
+            "ocr_class_engine": ctx.get("ocr_class_engine"),
+            "ocr_recognizer": {k: ctx.get(v) for k, v in (
+                ("tflite", "ocr_class_recognizer_tflite"), ("charset", "ocr_class_recognizer_charset"),
+                ("meta", "ocr_class_recognizer_meta"))} if ctx.get("ocr_uses_crnn") else None,
+            "ocr_word": {k: ctx.get(v) for k, v in (
+                ("tflite", "ocr_word_tflite"), ("labels", "ocr_word_labels"), ("meta", "ocr_word_meta"))} if ctx.get("ocr_uses_word") else None,
+            "ocr_charonly": ({"tflite": ctx.get("ocr_charonly_tflite"), "labels": ctx.get("ocr_charonly_labels")}
+                             if ctx.get("ocr_use_charonly_detector") else None),
             "classifier": ({
                 "tflite": ctx["classifier_tflite"],
                 "input_size": ctx["classifier_input_size"],

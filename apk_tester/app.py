@@ -31,6 +31,8 @@ import numpy as np
 from flask import Flask, jsonify, request, send_file
 from PIL import Image, ImageDraw, ImageOps
 
+import ocr_seg as OS
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
 BUILDS_DIR = os.path.join(HERE, "builds")
@@ -59,6 +61,17 @@ DEFAULTS = {
     "pass_label": "",
     "mandatory_classes": "",
     "ignored_classes": "",
+    # OCR (filled from the build; 'letterbox' auto = on when the build has OCR models, like the app)
+    "letterbox": "auto",
+    "ocr_recognizer_tflite": "",
+    "ocr_charset": "",
+    "ocr_meta": "",
+    "word_tflite": "",
+    "word_labels": "",
+    "word_meta": "",
+    "charonly_tflite": "",
+    "charonly_labels": "",
+    "ocr_config": "",      # JSON: {"CLASS": {"engine": "crnn|cnn|word|mlkit", "target": "TEXT", "match": "exact|contains"}}
 }
 
 
@@ -162,18 +175,35 @@ def nms(dets, iou_threshold=0.45):
     return kept
 
 
-def run_detector(interp, photo, labels, threshold, log):
+def run_detector(interp, photo, labels, threshold, log, letterbox=False):
+    """Same as the app: stretch (or letterbox for OCR apps) to the model size, RGB 0..1, decode, NMS.
+    A segmentation model also gets its outline polygons (key 'polygon')."""
     inp = interp.get_input_details()[0]
     size = int(inp["shape"][1])
-    stretched = photo.resize((size, size), Image.BILINEAR)
+    pad_x = pad_y = 0
+    unpad_w = unpad_h = 0
+    if letterbox:
+        W, H = photo.size
+        ratio = min(size / W, size / H)
+        unpad_w = int(min(max(OS.dart_round(W * ratio), 1), size))
+        unpad_h = int(min(max(OS.dart_round(H * ratio), 1), size))
+        pad_x, pad_y = (size - unpad_w) // 2, (size - unpad_h) // 2
+        canvas = Image.new("RGB", (size, size), (114, 114, 114))
+        canvas.paste(photo.resize((unpad_w, unpad_h), Image.BILINEAR), (pad_x, pad_y))
+        stretched = canvas
+    else:
+        stretched = photo.resize((size, size), Image.BILINEAR)
     x = (np.asarray(stretched, dtype=np.float32) / 255.0)[None, ...]
     interp.set_tensor(inp["index"], x)
     interp.invoke()
 
-    raw = None
+    raw = protos = None
     for o in interp.get_output_details():
-        if len(o["shape"]) == 3 and raw is None:
+        rank = len(o["shape"])
+        if rank == 3 and raw is None:
             raw = interp.get_tensor(o["index"])[0]
+        elif rank == 4 and protos is None:
+            protos = interp.get_tensor(o["index"])
     if raw is None:
         log.add("Detector: no [1, a, b] output found")
         return []
@@ -183,23 +213,49 @@ def run_detector(interp, photo, labels, threshold, log):
         return []
     pred = raw if a < b else raw.T           # -> [4 + N, boxes]
     n_cls = min(len(labels), pred.shape[0] - 4)
+    n_mask = pred.shape[0] - 4 - len(labels)
     scores = pred[4:4 + n_cls]
     class_id = scores.argmax(axis=0)
     conf = scores.max(axis=0)
     sample = min(pred.shape[1], 200)
-    coord_scale = float(size) if max(pred[0, :sample].max(), pred[1, :sample].max()) > 1.5 else 1.0
-    log.add(f"Detector: input {size}x{size}, output {list(raw.shape)}, coords {'pixels' if coord_scale > 1 else '0..1'}")
+    max_coord = float(max(pred[0, :sample].max(), pred[1, :sample].max()))
+    coord_scale = float(size) if max_coord > 1.5 else 1.0
+    log.add(f"Detector: input {size}x{size} ({'letterbox' if letterbox else 'stretch'}), output {list(raw.shape)}, "
+            f"coords {'pixels' if coord_scale > 1 else '0..1'}" + (f", segmentation ({n_mask} mask values)" if protos is not None and n_mask > 0 else ""))
 
     dets = []
     for i in np.where(conf >= threshold)[0]:
         cx, cy, w, h = (float(pred[k, i]) for k in range(4))
-        left, top = (cx - w / 2) / coord_scale, (cy - h / 2) / coord_scale
-        dets.append({
+        if letterbox:
+            tc = 1.0 if max_coord > 1.5 else float(size)
+            ccx, ccy, cw, ch = cx * tc, cy * tc, w * tc, h * tc
+            left, top = (ccx - cw / 2 - pad_x) / unpad_w, (ccy - ch / 2 - pad_y) / unpad_h
+            right, bottom = left + cw / unpad_w, top + ch / unpad_h
+        else:
+            left, top = (cx - w / 2) / coord_scale, (cy - h / 2) / coord_scale
+            right, bottom = left + w / coord_scale, top + h / coord_scale
+        det = {
             "cls": labels[class_id[i]] if class_id[i] < len(labels) else f"unknown (id:{class_id[i]})",
             "conf": float(conf[i]),
-            "box": (left, top, left + w / coord_scale, top + h / coord_scale),
-        })
-    return nms(dets, 0.45)
+            "box": (left, top, right, bottom),
+        }
+        if protos is not None and n_mask > 0:
+            denom = float(size) if max_coord > 1.5 else 1.0
+            det["_coeffs"] = [float(v) for v in pred[4 + len(labels):, i]]
+            det["_cbox"] = ((cx - w / 2) / denom, (cy - h / 2) / denom, (cx + w / 2) / denom, (cy + h / 2) / denom)
+        dets.append(det)
+    kept = nms(dets, 0.45)
+
+    if protos is not None and n_mask > 0:
+        def to_image(u, v):
+            if letterbox:
+                return ((u * size - pad_x) / unpad_w, (v * size - pad_y) / unpad_h)
+            return (u, v)
+
+        for d in kept:
+            d["polygon"] = OS.mask_to_polygon(d.pop("_coeffs"), d.pop("_cbox"), protos, to_image)
+        log.add(f"Segmentation: {sum(1 for d in kept if d.get('polygon'))} of {len(kept)} outlines made")
+    return kept
 
 
 # ---------- classifier (same steps as ModelManager._cropForClassifier / _classifyCrop) ----------
@@ -245,26 +301,161 @@ def classify_with_pt(pt_path, crop, size):
 
 # ---------- drawing ----------
 def draw_boxes(photo, dets, ignored, mandatory):
-    im = photo.copy()
-    d = ImageDraw.Draw(im)
+    im = photo.copy().convert("RGBA")
+    over = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(over)
     lw = max(2, im.width // 250)
     for det in dets:
+        color = (0, 200, 0) if det["cls"] in mandatory else ((150, 150, 150) if det["cls"] in ignored else (220, 30, 30))
+        if det.get("polygon"):
+            pts = [(px * im.width, py * im.height) for px, py in det["polygon"]]
+            od.polygon(pts, fill=color + (70,), outline=color + (255,))
+    im = Image.alpha_composite(im, over).convert("RGB")
+    d = ImageDraw.Draw(im)
+    for det in dets:
+        color = (0, 200, 0) if det["cls"] in mandatory else ((150, 150, 150) if det["cls"] in ignored else (220, 30, 30))
         l, t, r, b = det["box"]
         box = (l * im.width, t * im.height, r * im.width, b * im.height)
-        color = (0, 200, 0) if det["cls"] in mandatory else ((150, 150, 150) if det["cls"] in ignored else (220, 30, 30))
         d.rectangle(box, outline=color, width=lw)
         text = f"{det['cls']} {det['conf'] * 100:.0f}%"
         tw = d.textlength(text)
         d.rectangle((box[0], box[1] - 14, box[0] + tw + 4, box[1]), fill=color)
         d.text((box[0] + 2, box[1] - 13), text, fill=(255, 255, 255))
+        for cb in (det.get("ocr") or {}).get("chars", []):
+            l, t, r, b = cb["box"]
+            cbx = (l * im.width, t * im.height, r * im.width, b * im.height)
+            d.rectangle(cbx, outline=(0, 200, 255), width=max(1, lw - 1))
+            d.text((cbx[0] + 1, cbx[1] - 11), f"{cb['char']}", fill=(0, 200, 255))
     return im
 
 
+# ---------- OCR (engines of the app; ML Kit cannot run on a laptop) ----------
+def read_lines(path):
+    with open(path, encoding="utf-8") as f:
+        return [l.strip() for l in f.read().splitlines() if l.strip()]
+
+
+def load_recognizer(s):
+    """CRNN (whole line) or CNN (one character at a time) recognizer, like ModelManager.loadOcrModel."""
+    p = s["ocr_recognizer_tflite"]
+    if not p or not os.path.exists(p):
+        return None
+    interp = load_interpreter(p)
+    kind = "crnn" if len(interp.get_output_details()[0]["shape"]) == 3 else "cnn"
+    charset = read_lines(s["ocr_charset"]) if s["ocr_charset"] and os.path.exists(s["ocr_charset"]) else []
+    blank = len(charset)
+    if s["ocr_meta"] and os.path.exists(s["ocr_meta"]):
+        with open(s["ocr_meta"], encoding="utf-8") as f:
+            meta = json.load(f)
+        if isinstance(meta.get("charset"), list):
+            charset = [str(c) for c in meta["charset"]]
+        if isinstance(meta.get("blank_index"), int):
+            blank = meta["blank_index"]
+    return {"interp": interp, "kind": kind, "charset": charset, "blank": blank}
+
+
+def load_word(s):
+    p = s["word_tflite"]
+    if not p or not os.path.exists(p):
+        return None
+    labels = read_lines(s["word_labels"]) if s["word_labels"] and os.path.exists(s["word_labels"]) else []
+    color_aware = True        # older models: colour-boosted gray; "plain_gray": true in the meta = plain gray
+    if s["word_meta"] and os.path.exists(s["word_meta"]):
+        with open(s["word_meta"], encoding="utf-8") as f:
+            color_aware = json.load(f).get("plain_gray") is not True
+    return {"interp": load_interpreter(p), "labels": labels, "color_aware": color_aware}
+
+
+def charonly_boxes_in_region(region, charonly_dets):
+    """Copy of _charBoxesInsideRegionAgnostic: 'char' boxes of the separate char-only detector."""
+    chars = [d for d in charonly_dets if d["cls"].strip().lower() == "char" and OS.contained(d["box"], region["box"]) >= 0.5]
+    if not chars:
+        chars = [d for d in charonly_dets if d["cls"].strip().lower() == "char"]
+    return [dict(b, cls="?") for row in OS.group_into_rows(chars) for b in row]
+
+
+def run_ocr(det, dets, original, M, cfg, log):
+    """OCR of one detected region, same order of steps as ModelManager._runOcrOnBbox."""
+    engine = cfg.get("engine") or "mlkit"
+    target = str(cfg.get("target") or "")
+    contains = cfg.get("match") == "contains"
+    if engine not in ("crnn", "word") and not target:
+        return None
+    W, H = original.size
+    l, t, r, b = det["box"]
+    x = int(min(max(OS.dart_round(l * W), 0), W - 1))
+    y = int(min(max(OS.dart_round(t * H), 0), H - 1))
+    w = int(min(max(OS.dart_round((r - l) * W), 1), W - x))
+    h = int(min(max(OS.dart_round((b - t) * H), 1), H - y))
+    crop = original.crop((x, y, x + w, y + h))
+    res = {"engine": engine, "target": target, "text": "", "match": None, "detail": "", "chars": [], "input": None}
+
+    if engine == "word":
+        word = M["word"]
+        if word is None:
+            res["detail"] = "WORD MODEL NOT LOADED (no whole-word model in the build / settings)"
+            return res
+        out = OS.read_word(word["interp"], crop, word["labels"], word["color_aware"], log)
+        if out is None:
+            res["detail"] = "WORD READ FAILED (shape mismatch, see log)"
+            return res
+        res["text"] = out["label"]
+        res["detail"] = (f"{out['label']} {out['conf'] * 100:.0f}% vs {out['second']} {out['second_conf'] * 100:.0f}% "
+                         f"[crop {w}x{h}, {'colour' if word['color_aware'] else 'plain'} gray]")
+        res["input"] = to_b64(out["input"].convert("RGB"))
+        log.add(f"[OCR][WORD] class={det['cls']} read={out['label']} conf={out['conf']:.3f} target={target!r}")
+    elif engine == "crnn":
+        rec = M["rec"]
+        if rec is None:
+            res["detail"] = "No OCR recognizer model in the build / settings"
+            return res
+        if rec["kind"] == "cnn":
+            if M["charonly"] is not None:
+                boxes = charonly_boxes_in_region(det, M["charonly_dets"])
+            else:
+                boxes = OS.char_boxes_in_region(det, dets)
+            out = OS.read_cnn_chars(rec["interp"], original, boxes, rec["charset"], log)
+            res["text"] = out["text"] if out else ""
+            res["chars"] = out["boxes"] if out else []
+            res["detail"] = f"CNN: {len(boxes)} char box(es) in this region, read '{res['text']}'"
+            log.add(f"[OCR][CNN] region={det['cls']} chars={len(boxes)} read={res['text']!r}")
+        else:
+            crops = OS.line_crops_in_region(det, dets, original)
+            reads, shown = [], None
+            for c in crops:
+                out = OS.read_crnn(rec["interp"], c, rec["charset"], rec["blank"], log)
+                if out:
+                    shown = shown or out["input"]
+                    if out["text"]:
+                        reads.append(out["text"])
+            if reads:
+                res["text"] = " ".join(reads)
+            else:
+                out = OS.read_crnn(rec["interp"], crop, rec["charset"], rec["blank"], log)
+                if out:
+                    shown = out["input"]
+                    res["text"] = out["text"]
+            res["detail"] = f"CRNN: source={'char_boxes(%d line(s))' % len(crops) if crops else 'region crop'}"
+            if shown is not None:
+                res["input"] = to_b64(shown.convert("RGB"))
+            log.add(f"[OCR][CRNN] region={det['cls']} {res['detail']} read={res['text']!r}")
+    else:
+        res["detail"] = f"engine '{engine}' (Google ML Kit) only exists on the phone, it cannot run on a laptop"
+        log.add(f"[OCR] {det['cls']}: {res['detail']}")
+        return res
+
+    if target:
+        res["match"] = OS.matches_any(OS.normalize_ocr(res["text"]), OS.split_targets(target), contains)
+        log.add(f"[OCR] read={res['text']!r} target={target!r} mode={'contains' if contains else 'exact'} matched={res['match']}")
+    return res
+
+
 # ---------- the whole run ----------
-def analyse_variant(name, det_photo, original, filtered, s, det_interp, det_labels, cls_interp, cls_labels, log):
-    """One run of detector (+ classifier) on [det_photo]. The classifier crops come from [original]."""
+def analyse_variant(name, det_photo, original, filtered, s, M, log):
+    """One run of detector (+ classifier, OCR) on [det_photo]. Classifier and OCR crops come from [original]."""
+    det_interp, det_labels, cls_interp, cls_labels = M["det"], M["det_labels"], M["cls"], M["cls_labels"]
     log.add(f"--- {name} ---")
-    dets = run_detector(det_interp, det_photo, det_labels, s["detector_threshold"], log)
+    dets = run_detector(det_interp, det_photo, det_labels, s["detector_threshold"], log, M["letterbox"])
     dets.sort(key=lambda d: -d["conf"])
     log.add(f"Detections: {len(dets)}")
     for d in dets:
@@ -322,18 +513,37 @@ def analyse_variant(name, det_photo, original, filtered, s, det_interp, det_labe
                     log.add(f"  .pt comparison failed: {e}")
             panels.append(panel)
 
+    # OCR of every class that has OCR switched on
+    ocr_fail = []
+    if M["ocr_cfg"]:
+        if M["charonly"] is not None:
+            ci, cl = M["charonly"]
+            M["charonly_dets"] = run_detector(ci, det_photo, cl, s["detector_threshold"], log, M["letterbox"])
+        for d in dets:
+            cfg = M["ocr_cfg"].get(d["cls"])
+            if cfg:
+                res = run_ocr(d, dets, original, M, cfg, log)
+                if res is not None:
+                    d["ocr"] = res
+                    if res["match"] is False:
+                        ocr_fail.append(d["cls"])
+
     mandatory, ignored = split_names(s["mandatory_classes"]), split_names(s["ignored_classes"])
     found = {d["cls"] for d in dets}
     missing = [c for c in mandatory if c not in found]
     fail_found = [d["cls"] for d in dets if mandatory and d["cls"] not in mandatory and d["cls"] not in ignored]
     cls_fail = [p["class"] for p in panels if p["pass"] is not True]
-    ok = not missing and not fail_found and not cls_fail
+    ok = not missing and not fail_found and not cls_fail and not ocr_fail
     log.add(f"Result: {'OK' if ok else 'NOT OK'}   missing mandatory: {missing}   fail classes found: {sorted(set(fail_found))}"
-            f"   classifier not passing: {cls_fail}")
+            f"   classifier not passing: {cls_fail}   OCR not matching: {ocr_fail}")
     return {
         "name": name,
         "image": to_b64(draw_boxes(det_photo, dets, ignored, mandatory)),
-        "detections": [{"cls": d["cls"], "conf": d["conf"], "classifier": d.get("classifier")} for d in dets],
+        "detections": [{"cls": d["cls"], "conf": d["conf"], "classifier": d.get("classifier"),
+                        "polygon": bool(d.get("polygon")),
+                        "ocr": ({k: v for k, v in d["ocr"].items() if k != "chars"} | {"chars": [
+                            {"char": c["char"], "conf": c["conf"]} for c in d["ocr"]["chars"]]}) if d.get("ocr") else None}
+                       for d in dets],
         "panels": panels,
         "ok": ok,
     }
@@ -350,24 +560,43 @@ def analyse(photo_bytes, s):
     log.add(f"Detector labels ({det_lpath or 'NONE FOUND'}): {det_labels}")
     if not det_labels:
         raise ValueError("No detector labels: give the labels .txt path (one name per line)")
-    det_interp = load_interpreter(s["detector_tflite"])
+    M = {"det": load_interpreter(s["detector_tflite"]), "det_labels": det_labels,
+         "cls": None, "cls_labels": [], "rec": None, "word": None, "charonly": None, "charonly_dets": []}
 
-    cls_interp, cls_labels = None, []
     if s["classifier_tflite"]:
         if not os.path.exists(s["classifier_tflite"]):
             raise ValueError("Classifier .tflite path does not exist")
-        cls_labels, cl_path = read_labels(s["classifier_tflite"], s["classifier_labels"])
-        log.add(f"Classifier labels ({cl_path or 'NONE FOUND'}): {cls_labels}")
-        cls_interp = load_interpreter(s["classifier_tflite"])
-        log.add(f"Classifier input {cls_interp.get_input_details()[0]['shape'].tolist()}, "
-                f"output {cls_interp.get_output_details()[0]['shape'].tolist()}")
+        M["cls_labels"], cl_path = read_labels(s["classifier_tflite"], s["classifier_labels"])
+        log.add(f"Classifier labels ({cl_path or 'NONE FOUND'}): {M['cls_labels']}")
+        M["cls"] = load_interpreter(s["classifier_tflite"])
+        log.add(f"Classifier input {M['cls'].get_input_details()[0]['shape'].tolist()}, "
+                f"output {M['cls'].get_output_details()[0]['shape'].tolist()}")
+
+    # OCR models and per-class OCR settings
+    try:
+        M["ocr_cfg"] = json.loads(s["ocr_config"]) if s["ocr_config"].strip() else {}
+    except ValueError as e:
+        raise ValueError(f"OCR config is not valid JSON: {e}")
+    M["rec"] = load_recognizer(s)
+    M["word"] = load_word(s)
+    if s["charonly_tflite"] and os.path.exists(s["charonly_tflite"]):
+        cl, _ = read_labels(s["charonly_tflite"], s["charonly_labels"])
+        M["charonly"] = (load_interpreter(s["charonly_tflite"]), cl or ["char"])
+    if M["rec"]:
+        log.add(f"OCR recognizer: {M['rec']['kind'].upper()}, {len(M['rec']['charset'])} characters, blank index {M['rec']['blank']}")
+    if M["word"]:
+        log.add(f"Whole-word model: {len(M['word']['labels'])} words {M['word']['labels']}, "
+                f"{'colour' if M['word']['color_aware'] else 'plain'} gray")
+    if M["charonly"]:
+        log.add("Char-only detector loaded")
+    M["letterbox"] = {"yes": True, "no": False}.get(s["letterbox"], bool(M["rec"] or M["word"]))
     log.add(f"Settings: filter={s['light_filter']} detector>={s['detector_threshold']} "
-            f"classifier>={s['classifier_min_conf']} margin={s['crop_margin']} pass label={s['pass_label'] or '-'}")
+            f"classifier>={s['classifier_min_conf']} margin={s['crop_margin']} pass label={s['pass_label'] or '-'} "
+            f"letterbox={M['letterbox']}")
 
     variants = []
     # BEFORE: no filter (full photo straight to the detector)
-    variants.append(analyse_variant("BEFORE (no filter)", original, original, None, s,
-                                    det_interp, det_labels, cls_interp, cls_labels, log))
+    variants.append(analyse_variant("BEFORE (no filter)", original, original, None, s, M, log))
     # AFTER: the task's light filter, exactly like the app (shrink to 1024, filter, JPEG q92)
     if s["light_filter"] != "none":
         if s["light_filter"] not in FILTERS:
@@ -384,8 +613,7 @@ def analyse(photo_bytes, s):
         buf = io.BytesIO()
         filtered.save(buf, "JPEG", quality=92)
         filtered = Image.open(io.BytesIO(buf.getvalue())).convert("RGB")
-        variants.append(analyse_variant(f"AFTER ({s['light_filter']})", filtered, original, filtered, s,
-                                        det_interp, det_labels, cls_interp, cls_labels, log))
+        variants.append(analyse_variant(f"AFTER ({s['light_filter']})", filtered, original, filtered, s, M, log))
     return {"variants": variants, "log": log.lines}
 
 
@@ -394,7 +622,7 @@ def _wanted(path):
     """-> where to store this file inside builds/<name>/, or None if the tester does not need it."""
     p = path.replace("\\", "/")
     base = p.rsplit("/", 1)[-1]
-    if "assets/models/" in p and base.lower().endswith((".tflite", ".txt")):
+    if "assets/models/" in p and base.lower().endswith((".tflite", ".txt", ".json")):
         return "models/" + base
     if p.endswith("assets/models_manifest.json"):
         return "models_manifest.json"
@@ -431,68 +659,121 @@ def extract_build(name, data=None, folder=None):
     return out
 
 
+def model_role(path):
+    """What a .tflite is, from its tensor shapes (the file names say nothing)."""
+    it = load_interpreter(path)
+    ins = [int(v) for v in it.get_input_details()[0]["shape"]]
+    outs = [len(o["shape"]) for o in it.get_output_details()]
+    if len(ins) != 4:
+        return "other"
+    if ins[3] == 3 and 3 in outs:
+        return "segmentation" if 4 in outs else "detector"
+    if ins[3] == 3 and 2 in outs:
+        return "classifier"
+    if ins[3] == 1 and 3 in outs:
+        return "crnn"                      # OCR: whole text line + CTC
+    if ins[3] == 1 and 2 in outs:
+        return "word" if ins[1] != ins[2] else "cnn"     # whole-word model (32x256) / per-character (square)
+    return "other"
+
+
 def describe_build(folder):
-    """Tasks + classifier of an extracted build, ready to fill the form."""
+    """Tasks, classifier, OCR and segmentation models of an extracted build, ready to fill the form."""
     mdir = os.path.join(folder, "models")
 
-    def read_json(name, default):
+    def read_json(path, default):
         try:
-            with open(os.path.join(folder, name), encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             return default
 
-    manifest = read_json("models_manifest.json", [])
-    config = read_json("tester_config.json", {})
-    # every tflite: detector has a 3-dim output, classifier a 2-dim one
-    kinds = {}
+    manifest = read_json(os.path.join(folder, "models_manifest.json"), [])
+    config = read_json(os.path.join(folder, "tester_config.json"), {})
+
+    def sibling(tflite_name, prefix, ext):
+        """labels_N.txt / charset_N.txt / meta_N.json next to model_N.tflite ('' if missing)."""
+        p = os.path.join(mdir, tflite_name.replace("model_", prefix).replace(".tflite", ext))
+        return p if os.path.exists(p) else ""
+
+    roles = {}
     for f in sorted(os.listdir(mdir)):
         if f.lower().endswith(".tflite"):
             try:
-                o = load_interpreter(os.path.join(mdir, f)).get_output_details()[0]["shape"]
-                kinds[f] = "detector" if len(o) == 3 else ("classifier" if len(o) == 2 else "other")
+                roles[f] = model_role(os.path.join(mdir, f))
             except Exception as e:
-                kinds[f] = "unreadable: " + str(e)[:80]
+                roles[f] = "unreadable: " + str(e)[:80]
 
-    def labels_for(tflite_name):
-        p = os.path.join(mdir, tflite_name.replace("model_", "labels_").replace(".tflite", ".txt"))
-        return p if os.path.exists(p) else ""
+    def first_with(role):
+        return next((f for f, r in roles.items() if r == role), None)
 
-    # classifier: from tester_config.json, else the tflite with a 2-dim output
-    cls_file = None
-    if config.get("classifier"):
-        cls_file = os.path.basename(config["classifier"]["tflite"])
-    else:
-        cls_file = next((f for f, k in kinds.items() if k == "classifier"), None)
-    classifier = None
-    if cls_file and os.path.exists(os.path.join(mdir, cls_file)):
-        classifier = {"tflite": os.path.join(mdir, cls_file), "labels": labels_for(cls_file)}
+    # tester_config.json (new builds) names the models; old builds: found by shape
+    def named(key):
+        c = (config.get(key) or {})
+        t = os.path.basename(c.get("tflite") or "")
+        return t if t in roles else None
+
+    cls_file = os.path.basename((config.get("classifier") or {}).get("tflite") or "") or first_with("classifier")
+    rec_file = named("ocr_recognizer") or first_with("crnn") or first_with("cnn")
+    word_file = named("ocr_word") or first_with("word")
+    task_dets = {os.path.basename(t.get("tflite_path") or "") for t in manifest}
+    charonly_file = named("ocr_charonly")
+    if not charonly_file:
+        for f, r in roles.items():
+            if r == "detector" and f not in task_dets:
+                if read_lines(sibling(f, "labels_", ".txt") or os.devnull) == ["char"]:
+                    charonly_file = f
+
+    def path_of(f):
+        return os.path.join(mdir, f) if f and os.path.exists(os.path.join(mdir, f)) else ""
+
+    classifier = {"tflite": path_of(cls_file), "labels": sibling(cls_file, "labels_", ".txt")} if path_of(cls_file) else None
+    recognizer = ({"kind": roles[rec_file], "tflite": path_of(rec_file), "charset": sibling(rec_file, "charset_", ".txt"),
+                   "meta": sibling(rec_file, "meta_", ".json")} if path_of(rec_file) else None)
+    word = ({"tflite": path_of(word_file), "labels": sibling(word_file, "charset_", ".txt"),
+             "meta": sibling(word_file, "meta_", ".json")} if path_of(word_file) else None)
+    charonly = ({"tflite": path_of(charonly_file), "labels": sibling(charonly_file, "labels_", ".txt")}
+                if path_of(charonly_file) else None)
+
+    ocr_enabled = bool(config.get("ocr_enabled")) or bool(recognizer or word)
+    threshold = config.get("confidence_threshold", 0.5)
+    if ocr_enabled:        # the app lowers the detector threshold to 0.25 (at most) in OCR apps
+        threshold = config.get("ocr_detector_threshold", min(threshold, 0.25))
 
     tasks = []
     for t in manifest:
         det = os.path.basename(t.get("tflite_path") or "")
-        classify = {}
+        classify, ocr = {}, {}
         for cname, c in (t.get("classOcrConfig") or {}).items():
             if c.get("classifyEnabled") and c.get("classifyPassLabel"):
                 classify[cname] = {"pass_label": c["classifyPassLabel"],
                                    "min_conf": c.get("classifyMinConf", 0.5),
                                    "margin": c.get("classifyMargin", 0.12)}
+            if c.get("ocrEnabled"):
+                ocr[cname] = {"engine": c.get("ocrEngine") or "mlkit", "target": c.get("ocrTargetText") or "",
+                              "match": c.get("ocrMatchMode") or "exact"}
         tasks.append({
             "name": t.get("name") or det,
-            "detector_tflite": os.path.join(mdir, det) if det else "",
-            "detector_labels": labels_for(det) if det else "",
+            "detector_tflite": path_of(det),
+            "detector_labels": sibling(det, "labels_", ".txt") if det else "",
+            "detector_role": roles.get(det, ""),
             "light_filter": t.get("light_filter") or "none",
             "mandatory_classes": ", ".join(t.get("mandatoryClasses") or []),
             "ignored_classes": ", ".join(t.get("ignoredClasses") or []),
             "classify": classify,
+            "ocr": ocr,
         })
     return {
         "app_name": config.get("app_name", ""),
-        "detector_threshold": config.get("confidence_threshold", 0.5),
+        "detector_threshold": threshold,
         "has_config": bool(config),
+        "ocr_enabled": ocr_enabled,
         "classifier": classifier,
+        "recognizer": recognizer,
+        "word": word,
+        "charonly": charonly,
         "tasks": tasks,
-        "models": kinds,
+        "models": roles,
     }
 
 
@@ -534,7 +815,7 @@ def analyse_route():
     incoming = json.loads(request.form.get("settings", "{}"))
     for k, default in DEFAULTS.items():
         if k in incoming:
-            s[k] = type(default)(incoming[k]) if not isinstance(default, str) else str(incoming[k]).strip().strip('"')
+            s[k] = type(default)(incoming[k]) if not isinstance(default, str) else (str(incoming[k]) if k == 'ocr_config' else str(incoming[k]).strip().strip('"'))
     save_settings(s)
     photo = request.files.get("photo")
     if photo is None:

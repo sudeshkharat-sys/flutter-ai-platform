@@ -44,6 +44,18 @@ table{border-collapse:collapse;font-size:12px}td,th{border:1px solid #444;paddin
  <div><label>Pass label of the classifier</label><input id="pass_label"></div>
  <div><label>Mandatory classes (comma)</label><input id="mandatory_classes"></div>
  <div><label>Ignored classes (comma)</label><input id="ignored_classes"></div>
+ <div><label>Detector input: letterbox (auto = on when the build has OCR, like the app)</label>
+   <select id="letterbox"><option>auto</option><option>yes</option><option>no</option></select></div>
+ <div><label>OCR recognizer .tflite (CRNN line / CNN per character)</label><input id="ocr_recognizer_tflite"></div>
+ <div><label>OCR charset .txt</label><input id="ocr_charset"></div>
+ <div><label>OCR meta .json (blank index / charset)</label><input id="ocr_meta"></div>
+ <div><label>Whole-word model .tflite</label><input id="word_tflite"></div>
+ <div><label>Whole-word labels .txt</label><input id="word_labels"></div>
+ <div><label>Whole-word meta .json</label><input id="word_meta"></div>
+ <div><label>Char-only detector .tflite</label><input id="charonly_tflite"></div>
+ <div><label>Char-only detector labels .txt</label><input id="charonly_labels"></div>
+ <div style="grid-column:1/-1"><label>OCR per class (JSON: engine crnn|cnn|word|mlkit, target text, match exact|contains)</label>
+   <textarea id="ocr_config" rows="3" style="width:100%;box-sizing:border-box;background:#1c1c28;color:#eee;border:1px solid #444;border-radius:6px;padding:6px"></textarea></div>
 </div></details>
 
 <div class="box"><h3 style="margin-top:0">3. Photo (no VIN scan needed)</h3>
@@ -54,7 +66,8 @@ table{border-collapse:collapse;font-size:12px}td,th{border:1px solid #444;paddin
 
 <script>
 const ids=["detector_tflite","detector_labels","classifier_tflite","classifier_labels","classifier_pt","light_filter",
- "detector_threshold","classifier_min_conf","crop_margin","classified_classes","pass_label","mandatory_classes","ignored_classes"];
+ "detector_threshold","classifier_min_conf","crop_margin","classified_classes","pass_label","mandatory_classes","ignored_classes",
+ "letterbox","ocr_recognizer_tflite","ocr_charset","ocr_meta","word_tflite","word_labels","word_meta","charonly_tflite","charonly_labels","ocr_config"];
 const $=id=>document.getElementById(id);
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 fetch('/settings').then(r=>r.json()).then(d=>{
@@ -74,7 +87,9 @@ async function loadBuild(){
   let h=`<b>${esc(d.app_name||'build')}</b> &nbsp; detector threshold ${d.detector_threshold}`
     +(d.has_config?'':' <span class="small">(old build: no tester_config.json, threshold assumed 0.5)</span>')
     +'<br>Models: '+Object.entries(d.models).map(([k,v])=>esc(k)+' = '+esc(v)).join(', ')
-    +'<br>Classifier: '+(d.classifier?esc(d.classifier.tflite.split(/[\\/]/).pop()):'none found');
+    +'<br>Classifier: '+(d.classifier?esc(d.classifier.tflite.split(/[\\/]/).pop()):'none found')
+    +' &nbsp; OCR: '+(d.recognizer?esc(d.recognizer.kind.toUpperCase()):'-')+(d.word?' + whole-word':'')+(d.charonly?' + char-only detector':'')
+    +(d.ocr_enabled?' (letterbox on, detector threshold '+d.detector_threshold+')':'');
   $('binfo').innerHTML=h;
   $('task').innerHTML=d.tasks.map((t,i)=>`<option value="${i}">${esc(t.name)}</option>`).join('');
   $('taskrow').style.display=d.tasks.length?'block':'none';
@@ -93,6 +108,12 @@ function pickTask(){
   $('classified_classes').value=names.join(', ');
   $('pass_label').value=first?first.pass_label:''; $('classifier_min_conf').value=first?first.min_conf:0.5;
   $('crop_margin').value=first?first.margin:0.12;
+  const rec=BUILD.recognizer||{}, wd=BUILD.word||{}, co=BUILD.charonly||{};
+  $('letterbox').value=BUILD.ocr_enabled?'yes':'no';
+  $('ocr_recognizer_tflite').value=rec.tflite||''; $('ocr_charset').value=rec.charset||''; $('ocr_meta').value=rec.meta||'';
+  $('word_tflite').value=wd.tflite||''; $('word_labels').value=wd.labels||''; $('word_meta').value=wd.meta||'';
+  $('charonly_tflite').value=co.tflite||''; $('charonly_labels').value=co.labels||'';
+  $('ocr_config').value=Object.keys(t.ocr||{}).length?JSON.stringify(t.ocr,null,1):'';
 }
 async function run(){
   const f=$('photo').files[0]; if(!f){alert('Choose a photo');return}
@@ -111,7 +132,14 @@ function show(d){
     h+=`<div class="col box"><h3 class="${i?'a':'b'}">${esc(v.name)} &nbsp; <span class="${v.ok?'ok':'no'}">${v.ok?'OK':'NOT OK'}</span></h3>
       <img src="${v.image}">
       <h3>Detections: ${v.detections.length}</h3>`;
-    v.detections.forEach(x=>{h+=`<div>${esc(x.cls)} ${pct(x.conf)}`+(x.classifier?` &rarr; <b>${esc(x.classifier.label)}</b> ${pct(x.classifier.conf)} ${x.classifier.pass===true?'<span class="ok">pass</span>':'<span class="no">not pass</span>'}`:'')+'</div>'});
+    v.detections.forEach(x=>{h+=`<div>${esc(x.cls)} ${pct(x.conf)}`+(x.polygon?' <span class="small">(outline)</span>':'')+(x.classifier?` &rarr; <b>${esc(x.classifier.label)}</b> ${pct(x.classifier.conf)} ${x.classifier.pass===true?'<span class="ok">pass</span>':'<span class="no">not pass</span>'}`:'')+'</div>';
+      if(x.ocr){const o=x.ocr;
+        h+=`<div class="crop" style="margin-left:10px"><div style="flex:1"><span class="small">OCR (${esc(o.engine)})</span> read: <b>${esc(o.text||'(nothing)')}</b>`
+          +(o.target?` &nbsp; target <b>${esc(o.target)}</b> `+(o.match===true?'<span class="ok">match</span>':(o.match===false?'<span class="no">no match</span>':'')):'')
+          +`<div class="small">${esc(o.detail||'')}</div>`
+          +(o.chars&&o.chars.length?'<div class="small">'+o.chars.map(c=>esc(c.char)+' '+pct(c.conf)).join(' &nbsp; ')+'</div>':'')
+          +'</div>'+(o.input?`<div><img src="${o.input}" style="width:200px"><div class="small">what the OCR model saw</div></div>`:'')+'</div>';}
+    });
     v.panels.forEach(p=>{
       h+=`<h3>Classifier: ${esc(p.class)}</h3><div class="crop"><div><img src="${p.crop}"><div class="small">crop ${p.crop_size[0]}x${p.crop_size[1]}</div></div><div style="flex:1">`;
       p.probs.forEach(x=>{h+=`<div>${esc(x.label)} ${pct(x.p)}<div class="bar" style="width:${Math.max(1,x.p*100)}%"></div></div>`});
