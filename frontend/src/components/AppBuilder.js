@@ -965,7 +965,16 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
 
   const handleUpdateDefaultAI = (index, field, value) => {
     const newConfigs = [...defaultAIConfigs];
+    const oldSig = taskSig(newConfigs[index]);
     newConfigs[index][field] = value;
+    if (field === 'lightFilter') {
+      // An already-saved profile keeps its own copy of every task for each code (the review table).
+      // Without this the new filter only changed the default block, and the build kept the old filter.
+      setReviewData(prev => prev.map(row => ({
+        ...row,
+        selectedAIModels: (row.selectedAIModels || []).map(t => (taskSig(t) === oldSig ? { ...t, lightFilter: value } : t)),
+      })));
+    }
     if (field === 'modelId') {
       carryOverClassRules(newConfigs[index], models.find(mod => mod.id === value));
       // A different model is a different task: give it a fresh id so Review
