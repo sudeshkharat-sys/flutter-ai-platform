@@ -31,12 +31,15 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
   double _detThr = 0.5; // detector threshold being tested
 {% if classifier_enabled %}  double _clsThr = 0.5; // classifier minimum confidence being tested
 {% endif %}  bool _running = false;
-
+{% if classifier_enabled %}  double _margin = 0.12; // classifier crop margin being tested
+  List<Map<String, dynamic>> _cls = []; // className, crop (jpg), probs of the classifier for the best box of each class
+{% endif %}
   @override
   void initState() {
     super.initState();
     _detThr = ModelManager().confidenceThreshold;
 {% if classifier_enabled %}    _clsThr = ModelManager.classifierMinConf;
+    _margin = ModelManager.classifierMargin;
 {% endif %}    // let the screen draw once (spinner), then do the slow work
     WidgetsBinding.instance.addPostFrameCallback((_) => _run());
   }
@@ -74,16 +77,64 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
   Future<void> _detect() async {
     ModelManager().confidenceThreshold = _detThr;
 {% if classifier_enabled %}    ModelManager.setClassifierMinConf(_clsThr);
+    ModelManager.setClassifierMargin(_margin);
 {% endif %}    setState(() => _running = true);
     final before = await ModelManager().predictWithoutFilter(widget.image);
     final after = await ModelManager().predictImage(widget.image); // this one uses the task's filter
-    if (!mounted) return;
+{% if classifier_enabled %}    // what the classifier sees: the best box of every classified class, and every label's percentage
+    final List<Map<String, dynamic>> cls = [];
+    final Map<String, DetectionResult> best = {};
+    for (final d in after) {
+      if (!ModelManager.isClassifiedClass(d.className)) continue;
+      if (!best.containsKey(d.className) || d.confidence > best[d.className]!.confidence) best[d.className] = d;
+    }
+    for (final e in best.entries) {
+      final r = await ModelManager().debugClassify(e.value, widget.image);
+      if (r != null) cls.add({'className': e.key, 'crop': r['crop'], 'probs': r['probs']});
+    }
+{% endif %}    if (!mounted) return;
     setState(() {
       _beforeDets = before;
       _afterDets = after;
-      _running = false;
+{% if classifier_enabled %}      _cls = cls;
+{% endif %}      _running = false;
     });
   }
+
+{% if classifier_enabled %}  /// Crop seen by the classifier + the percentage of every label.
+  Widget _classifierPanel() {
+    if (_cls.isEmpty) return const SizedBox();
+    final labels = ModelManager.classifierLabels;
+    final panels = <Widget>[];
+    for (final c in _cls) {
+      final probs = List<double>.from(c['probs'] as List);
+      final order = List<int>.generate(probs.length, (i) => i)..sort((a, b) => probs[b].compareTo(probs[a]));
+      panels.add(Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(color: const Color(0xFF1A1A24), borderRadius: BorderRadius.circular(8)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.memory(c['crop'] as Uint8List, width: 110, fit: BoxFit.contain)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${c['className']} crop (this is what the classifier sees)', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              const SizedBox(height: 4),
+              for (final i in order)
+                Text('${i < labels.length ? labels[i] : 'id $i'}   ${_pct(probs[i])}',
+                    style: TextStyle(color: i == order.first ? Colors.greenAccent : Colors.white70, fontSize: 13, fontWeight: i == order.first ? FontWeight.w800 : FontWeight.w400)),
+            ]),
+          ),
+        ]),
+      ));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 14),
+      const Text('Classifier check', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+      ...panels,
+    ]);
+  }
+{% endif %}
 
   /// "Max_reg 94%"  or, when the region classifier ran, "Max_reg 94%  ->  locked 81%".
   String _line(DetectionResult d) {
@@ -109,6 +160,7 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
       child: Column(children: [
         row('Detector min', _detThr, 0.95, (v) => setState(() => _detThr = v)),
 {% if classifier_enabled %}        row('Classifier min', _clsThr, 0.95, (v) => setState(() => _clsThr = v)),
+        row('Crop margin', _margin, 0.6, (v) => setState(() => _margin = v)),
 {% endif %}        SizedBox(
           width: double.infinity,
           child: OutlinedButton(
@@ -264,7 +316,8 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
                           _column('AFTER (${widget.filterName})', Colors.greenAccent, _afterJpg, _afterDets),
                         ],
                       ),
-                      const SizedBox(height: 14),
+{% if classifier_enabled %}                      _classifierPanel(),
+{% endif %}                      const SizedBox(height: 14),
                       const Text('Change per class (before -> after)',
                           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
                       const SizedBox(height: 4),
