@@ -1,0 +1,9 @@
+flask
+numpy
+pillow
+opencv-python
+scikit-image
+# one of these runs the .tflite models (the first that installs is fine):
+ai-edge-litert
+# optional, only to compare with the classifier .pt:
+# ultralytics

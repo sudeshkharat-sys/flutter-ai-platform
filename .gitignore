@@ -57,3 +57,4 @@ data/
 viewer_config.json
 FIRST_RUN_PASSWORD.txt
 mail_settings.json
+apk_tester/settings.json

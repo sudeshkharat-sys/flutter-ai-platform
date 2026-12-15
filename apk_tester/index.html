@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>APK tester platform</title>
+<style>
+body{font-family:Arial,sans-serif;background:#12121a;color:#eee;margin:0;padding:16px}
+h2{margin:0 0 10px} h3{margin:16px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px}
+label{font-size:12px;color:#aaa;display:block;margin-top:6px}
+input,select{width:100%;box-sizing:border-box;padding:6px;border-radius:6px;border:1px solid #444;background:#1c1c28;color:#eee}
+button{padding:10px 18px;border:0;border-radius:8px;background:#dc143c;color:#fff;font-weight:bold;cursor:pointer;margin-top:12px}
+.box{background:#1a1a24;border-radius:10px;padding:12px;margin-top:10px}
+.cols{display:flex;gap:12px;flex-wrap:wrap}.col{flex:1;min-width:320px}
+.col img{width:100%;border-radius:6px}
+.b{color:#40c4ff}.a{color:#69f0ae}.ok{color:#69f0ae}.no{color:#ff5252}
+pre{background:#0c0c12;padding:10px;border-radius:8px;overflow:auto;font-size:12px;max-height:380px}
+table{border-collapse:collapse;font-size:12px}td,th{border:1px solid #444;padding:4px 8px;text-align:left}
+.crop{display:flex;gap:12px;align-items:flex-start;margin-top:8px}.crop img{width:140px;border-radius:4px}
+.bar{height:10px;background:#40c4ff;border-radius:3px}.small{font-size:12px;color:#aaa}
+</style></head><body>
+<h2>APK tester platform</h2>
+<div class="small">Same steps as the phone app, on your laptop. Fill the model paths once, they are remembered.</div>
+
+<div class="box"><div class="grid">
+ <div><label>Detector .tflite (full path)</label><input id="detector_tflite"></div>
+ <div><label>Detector labels .txt (blank = labels_N.txt next to model_N.tflite)</label><input id="detector_labels"></div>
+ <div><label>Classifier .tflite (blank = no classifier)</label><input id="classifier_tflite"></div>
+ <div><label>Classifier labels .txt (blank = automatic)</label><input id="classifier_labels"></div>
+ <div><label>Classifier .pt (optional, to compare)</label><input id="classifier_pt"></div>
+ <div><label>Light filter</label><select id="light_filter"></select></div>
+ <div><label>Detector threshold (0-1)</label><input id="detector_threshold" type="number" step="0.05" min="0" max="1"></div>
+ <div><label>Classifier min confidence (0-1)</label><input id="classifier_min_conf" type="number" step="0.05" min="0" max="1"></div>
+ <div><label>Crop margin (0.12 = app default)</label><input id="crop_margin" type="number" step="0.01" min="0" max="1"></div>
+ <div><label>Classified classes (comma)</label><input id="classified_classes"></div>
+ <div><label>Pass label of the classifier</label><input id="pass_label"></div>
+ <div><label>Mandatory classes (comma)</label><input id="mandatory_classes"></div>
+ <div><label>Ignored classes (comma)</label><input id="ignored_classes"></div>
+ <div><label>Photo</label><input id="photo" type="file" accept="image/*"></div>
+</div>
+<button onclick="run()">Analyse photo</button> <span id="status" class="small"></span></div>
+
+<div id="out"></div>
+
+<script>
+const ids=["detector_tflite","detector_labels","classifier_tflite","classifier_labels","classifier_pt","light_filter",
+ "detector_threshold","classifier_min_conf","crop_margin","classified_classes","pass_label","mandatory_classes","ignored_classes"];
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+fetch('/settings').then(r=>r.json()).then(d=>{
+  $('light_filter').innerHTML=d.filters.map(f=>`<option>${esc(f)}</option>`).join('');
+  ids.forEach(i=>$(i).value=d.settings[i]);
+});
+async function run(){
+  const f=$('photo').files[0]; if(!f){alert('Choose a photo');return}
+  const s={}; ids.forEach(i=>s[i]=$(i).value);
+  const fd=new FormData(); fd.append('photo',f); fd.append('settings',JSON.stringify(s));
+  $('status').textContent='Running...'; $('out').innerHTML='';
+  const r=await fetch('/analyse',{method:'POST',body:fd}); const d=await r.json();
+  $('status').textContent='';
+  if(d.error){$('out').innerHTML=`<div class="box no"><b>Error:</b> ${esc(d.error)}<pre>${esc(d.trace||'')}</pre></div>`;return}
+  show(d);
+}
+const pct=p=>(p*100).toFixed(1)+'%';
+function show(d){
+  let h='<div class="cols">';
+  d.variants.forEach((v,i)=>{
+    h+=`<div class="col box"><h3 class="${i?'a':'b'}">${esc(v.name)} &nbsp; <span class="${v.ok?'ok':'no'}">${v.ok?'OK':'NOT OK'}</span></h3>
+      <img src="${v.image}">
+      <h3>Detections: ${v.detections.length}</h3>`;
+    v.detections.forEach(x=>{h+=`<div>${esc(x.cls)} ${pct(x.conf)}`+(x.classifier?` &rarr; <b>${esc(x.classifier.label)}</b> ${pct(x.classifier.conf)} ${x.classifier.pass===true?'<span class="ok">pass</span>':'<span class="no">not pass</span>'}`:'')+'</div>'});
+    v.panels.forEach(p=>{
+      h+=`<h3>Classifier: ${esc(p.class)}</h3><div class="crop"><div><img src="${p.crop}"><div class="small">crop ${p.crop_size[0]}x${p.crop_size[1]}</div></div><div style="flex:1">`;
+      p.probs.forEach(x=>{h+=`<div>${esc(x.label)} ${pct(x.p)}<div class="bar" style="width:${Math.max(1,x.p*100)}%"></div></div>`});
+      h+='</div></div>';
+      if(p.pt){h+= p.pt.error?`<div class="no">.pt: ${esc(p.pt.error)}</div>`:`<div style="margin-top:6px">.pt on the same crop: <b>${esc(p.pt.best)}</b> (`+p.pt.all.map(x=>esc(x.label)+' '+pct(x.p)).join(', ')+')</div>'}
+      const hasF=p.sweep[0].filtered!==undefined;
+      h+=`<div class="small" style="margin-top:8px">Crop margin test (best answer):</div><table><tr><th>margin</th><th>from original</th>${hasF?'<th>from filtered</th>':''}</tr>`;
+      p.sweep.forEach(r=>{h+=`<tr><td>${r.margin}</td><td>${esc(r.original)}</td>${hasF?`<td>${esc(r.filtered)}</td>`:''}</tr>`});
+      h+='</table>';
+    });
+    h+='</div>';
+  });
+  h+='</div><div class="box"><h3>Full log</h3><pre>'+esc(d.log.join('\n'))+'</pre></div>';
+  $('out').innerHTML=h;
+}
+</script></body></html>
