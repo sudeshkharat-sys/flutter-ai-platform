@@ -244,7 +244,7 @@ def build_apk_task(self, app_id: str, debug_filter: bool = False):
         app = dict(rows[0])
         app["debug_filter"] = debug_filter
 
-        _update_status(db, app_id, status="building", step="Initializing build...", log_append="--- Starting Build Process ---\n")
+        _update_status(db, app_id, status="building", step="Initializing build...", log_append=("--- Starting Build Process (FILTER DEBUG APK: before/after screen included) ---\n" if debug_filter else "--- Starting Build Process ---\n"))
 
         # 1. Generate code
         _update_status(db, app_id, step="Generating Flutter project code...", log_append="Generating Flutter project templates...\n")
@@ -384,8 +384,14 @@ def build_apk_task(self, app_id: str, debug_filter: bool = False):
             apk_output = project_dir / "build" / "app" / "outputs" / "apk" / "release" / "app-release.apk"
 
         if apk_output.exists():
+            if debug_filter:
+                # own file name, so the download is clearly the debug app
+                debug_apk = apk_output.with_name("app-release-filterdebug.apk")
+                shutil.copy(apk_output, debug_apk)
+                apk_output = debug_apk
             _clear_state(export_root)
-            _update_status(db, app_id, status="ready", step="Success!", apk_path=str(apk_output), log_append="\n--- Build Finished ---")
+            _update_status(db, app_id, status="ready", step="Success! (filter debug APK)" if debug_filter else "Success!",
+                           apk_path=str(apk_output), log_append="\n--- Build Finished ---" + (" (FILTER DEBUG APK)" if debug_filter else ""))
             return {"status": "ready", "apk_path": str(apk_output)}
         else:
             raise FileNotFoundError("APK built but file not found on disk.")

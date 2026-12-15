@@ -647,14 +647,14 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       _addLog("Pass: ${targetClasses.join(', ')}  Fail: ${failClasses.join(', ')}");
 
 {% if debug_filter %}
-      // Filter debug app: show the photo before and after the light filter, then stop (nothing is saved).
+      // Filter debug app: show the photo before and after the light filter first. When it is closed the
+      // normal inspection goes on below (detection, boxes, OK / NOT OK, save), exactly like the real app.
       final debugImage = orientedImage;
       if (debugImage != null && mounted) {
         await Navigator.push(context, MaterialPageRoute(
           builder: (_) => FilterDebugScreen(image: debugImage, filterName: ModelManager.lightFilter),
         ));
-        if (mounted) setState(() => _isAnalyzing = false);
-        return;
+        if (!mounted) return;
       }
 {% endif %}
       final allDetections = orientedImage != null
@@ -2234,14 +2234,14 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       _addLog("Target: ${targetClasses.join(', ')}");
 
 {% if debug_filter %}
-      // Filter debug app: show the photo before and after the light filter, then stop (nothing is saved).
+      // Filter debug app: show the photo before and after the light filter first. When it is closed the
+      // normal inspection goes on below (detection, boxes, OK / NOT OK, save), exactly like the real app.
       final debugImage = orientedImage;
       if (debugImage != null && mounted) {
         await Navigator.push(context, MaterialPageRoute(
           builder: (_) => FilterDebugScreen(image: debugImage, filterName: ModelManager.lightFilter),
         ));
-        if (mounted) setState(() => _isAnalyzing = false);
-        return;
+        if (!mounted) return;
       }
 {% endif %}
       final allDetections = orientedImage != null
