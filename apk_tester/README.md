@@ -11,7 +11,15 @@ Double-click `run.bat` (first time it installs what it needs), or in PowerShell:
 
 Then open http://localhost:5055
 
-## Use
+## Use (easiest): load the build
+1. Step 1: upload the built `.apk` (or the exported project `.zip` / folder). The tester takes out the
+   models, labels and every task's settings (thresholds, crop margin, pass label, classes, light filter).
+2. Pick the task. Everything is filled in by itself (you can still change any value in step 2).
+3. Step 3: choose a photo and press **Analyse photo**. There is no VIN scan step here.
+New builds also carry `assets/tester_config.json` (detector threshold, classifier). An old APK still loads;
+the threshold is then assumed to be 0.5.
+
+## Use (manual): paths
 1. Fill the paths once (they are remembered in `settings.json`):
    - Detector `.tflite`: the `model_N.tflite` from the exported app folder (`assets\models`).
      Labels are read from `labels_N.txt` next to it.

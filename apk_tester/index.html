@@ -19,7 +19,18 @@ table{border-collapse:collapse;font-size:12px}td,th{border:1px solid #444;paddin
 <h2>APK tester platform</h2>
 <div class="small">Same steps as the phone app, on your laptop. Fill the model paths once, they are remembered.</div>
 
-<div class="box"><div class="grid">
+<div class="box">
+ <h3 style="margin-top:0">1. Load the build</h3>
+ <div class="grid">
+  <div><label>Upload the built .apk (or the exported project .zip)</label><input id="build_file" type="file" accept=".apk,.zip"></div>
+  <div><label>...or the exported project folder path on this laptop</label><input id="build_folder" placeholder="D:\Codes\...\exports\<id>\fuel_pipe_classifier"></div>
+ </div>
+ <button onclick="loadBuild()">Load build</button> <span id="bstatus" class="small"></span>
+ <div id="binfo" style="margin-top:8px"></div>
+ <div id="taskrow" style="display:none"><label>Task (its models and settings are filled in below)</label><select id="task" onchange="pickTask()"></select></div>
+</div>
+
+<details class="box"><summary>2. Settings (filled from the build, you can change any of them)</summary><div class="grid">
  <div><label>Detector .tflite (full path)</label><input id="detector_tflite"></div>
  <div><label>Detector labels .txt (blank = labels_N.txt next to model_N.tflite)</label><input id="detector_labels"></div>
  <div><label>Classifier .tflite (blank = no classifier)</label><input id="classifier_tflite"></div>
@@ -33,9 +44,11 @@ table{border-collapse:collapse;font-size:12px}td,th{border:1px solid #444;paddin
  <div><label>Pass label of the classifier</label><input id="pass_label"></div>
  <div><label>Mandatory classes (comma)</label><input id="mandatory_classes"></div>
  <div><label>Ignored classes (comma)</label><input id="ignored_classes"></div>
- <div><label>Photo</label><input id="photo" type="file" accept="image/*"></div>
-</div>
-<button onclick="run()">Analyse photo</button> <span id="status" class="small"></span></div>
+</div></details>
+
+<div class="box"><h3 style="margin-top:0">3. Photo (no VIN scan needed)</h3>
+ <input id="photo" type="file" accept="image/*">
+ <button onclick="run()">Analyse photo</button> <span id="status" class="small"></span></div>
 
 <div id="out"></div>
 
@@ -48,6 +61,39 @@ fetch('/settings').then(r=>r.json()).then(d=>{
   $('light_filter').innerHTML=d.filters.map(f=>`<option>${esc(f)}</option>`).join('');
   ids.forEach(i=>$(i).value=d.settings[i]);
 });
+let BUILD=null;
+async function loadBuild(){
+  const fd=new FormData();
+  const f=$('build_file').files[0]; if(f) fd.append('build',f);
+  fd.append('folder',$('build_folder').value);
+  $('bstatus').textContent='Reading the build...';
+  const r=await fetch('/load_build',{method:'POST',body:fd}); const d=await r.json();
+  $('bstatus').textContent='';
+  if(d.error){$('binfo').innerHTML=`<span class="no">${esc(d.error)}</span>`;return}
+  BUILD=d;
+  let h=`<b>${esc(d.app_name||'build')}</b> &nbsp; detector threshold ${d.detector_threshold}`
+    +(d.has_config?'':' <span class="small">(old build: no tester_config.json, threshold assumed 0.5)</span>')
+    +'<br>Models: '+Object.entries(d.models).map(([k,v])=>esc(k)+' = '+esc(v)).join(', ')
+    +'<br>Classifier: '+(d.classifier?esc(d.classifier.tflite.split(/[\\/]/).pop()):'none found');
+  $('binfo').innerHTML=h;
+  $('task').innerHTML=d.tasks.map((t,i)=>`<option value="${i}">${esc(t.name)}</option>`).join('');
+  $('taskrow').style.display=d.tasks.length?'block':'none';
+  pickTask();
+}
+function pickTask(){
+  if(!BUILD) return;
+  const t=BUILD.tasks[$('task').value]; if(!t) return;
+  $('detector_tflite').value=t.detector_tflite; $('detector_labels').value=t.detector_labels;
+  $('detector_threshold').value=BUILD.detector_threshold;
+  $('light_filter').value=t.light_filter;
+  $('mandatory_classes').value=t.mandatory_classes; $('ignored_classes').value=t.ignored_classes;
+  $('classifier_tflite').value=BUILD.classifier?BUILD.classifier.tflite:'';
+  $('classifier_labels').value=BUILD.classifier?BUILD.classifier.labels:'';
+  const names=Object.keys(t.classify); const first=names.length?t.classify[names[0]]:null;
+  $('classified_classes').value=names.join(', ');
+  $('pass_label').value=first?first.pass_label:''; $('classifier_min_conf').value=first?first.min_conf:0.5;
+  $('crop_margin').value=first?first.margin:0.12;
+}
 async function run(){
   const f=$('photo').files[0]; if(!f){alert('Choose a photo');return}
   const s={}; ids.forEach(i=>s[i]=$(i).value);

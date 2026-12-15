@@ -846,6 +846,15 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
 
         import json
         zf.writestr(f"{root}/assets/models_manifest.json", json.dumps(models_manifest, indent=2))
+        # Read by the APK tester platform (apk_tester/): settings that are compiled into the Dart code.
+        zf.writestr(f"{root}/assets/tester_config.json", json.dumps({
+            "app_name": ctx["app_name"],
+            "confidence_threshold": float(ctx["confidence_threshold"]),
+            "classifier": ({
+                "tflite": ctx["classifier_tflite"],
+                "input_size": ctx["classifier_input_size"],
+            } if ctx.get("classifier_enabled") else None),
+        }, indent=2))
         zf.writestr(f"{root}/assets/master_data.json", json.dumps(master_data_manifest, indent=2))
         zf.writestr(f"{root}/assets/engine_data.json", json.dumps(engine_data_manifest, indent=2))
 

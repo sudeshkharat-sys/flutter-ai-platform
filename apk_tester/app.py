@@ -21,8 +21,11 @@ import base64
 import io
 import json
 import os
+import re
+import shutil
 import sys
 import time
+import zipfile
 
 import numpy as np
 from flask import Flask, jsonify, request, send_file
@@ -30,6 +33,7 @@ from PIL import Image, ImageDraw, ImageOps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
+BUILDS_DIR = os.path.join(HERE, "builds")
 
 # ---------- light filters (same python code as lighting_test) ----------
 FILTERS = {}
@@ -385,8 +389,133 @@ def analyse(photo_bytes, s):
     return {"variants": variants, "log": log.lines}
 
 
+# ---------- load a build (.apk, exported project .zip, or the exported folder) ----------
+def _wanted(path):
+    """-> where to store this file inside builds/<name>/, or None if the tester does not need it."""
+    p = path.replace("\\", "/")
+    base = p.rsplit("/", 1)[-1]
+    if "assets/models/" in p and base.lower().endswith((".tflite", ".txt")):
+        return "models/" + base
+    if p.endswith("assets/models_manifest.json"):
+        return "models_manifest.json"
+    if p.endswith("assets/tester_config.json"):
+        return "tester_config.json"
+    return None
+
+
+def extract_build(name, data=None, folder=None):
+    """Copy the models, labels and settings of a build to builds/<name>/ and return that folder."""
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", name)[:60] or "build"
+    out = os.path.join(BUILDS_DIR, safe)
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(os.path.join(out, "models"), exist_ok=True)
+    count = 0
+    if folder:
+        for root, _dirs, files in os.walk(folder):
+            for f in files:
+                full = os.path.join(root, f)
+                dest = _wanted(full)
+                if dest:
+                    shutil.copy(full, os.path.join(out, dest))
+                    count += 1
+    else:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for info in z.infolist():
+                dest = _wanted(info.filename)
+                if dest and not info.is_dir():
+                    with z.open(info) as src, open(os.path.join(out, dest), "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    count += 1
+    if count == 0:
+        raise ValueError("No models found in this build (looked for assets/models/*.tflite)")
+    return out
+
+
+def describe_build(folder):
+    """Tasks + classifier of an extracted build, ready to fill the form."""
+    mdir = os.path.join(folder, "models")
+
+    def read_json(name, default):
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return default
+
+    manifest = read_json("models_manifest.json", [])
+    config = read_json("tester_config.json", {})
+    # every tflite: detector has a 3-dim output, classifier a 2-dim one
+    kinds = {}
+    for f in sorted(os.listdir(mdir)):
+        if f.lower().endswith(".tflite"):
+            try:
+                o = load_interpreter(os.path.join(mdir, f)).get_output_details()[0]["shape"]
+                kinds[f] = "detector" if len(o) == 3 else ("classifier" if len(o) == 2 else "other")
+            except Exception as e:
+                kinds[f] = "unreadable: " + str(e)[:80]
+
+    def labels_for(tflite_name):
+        p = os.path.join(mdir, tflite_name.replace("model_", "labels_").replace(".tflite", ".txt"))
+        return p if os.path.exists(p) else ""
+
+    # classifier: from tester_config.json, else the tflite with a 2-dim output
+    cls_file = None
+    if config.get("classifier"):
+        cls_file = os.path.basename(config["classifier"]["tflite"])
+    else:
+        cls_file = next((f for f, k in kinds.items() if k == "classifier"), None)
+    classifier = None
+    if cls_file and os.path.exists(os.path.join(mdir, cls_file)):
+        classifier = {"tflite": os.path.join(mdir, cls_file), "labels": labels_for(cls_file)}
+
+    tasks = []
+    for t in manifest:
+        det = os.path.basename(t.get("tflite_path") or "")
+        classify = {}
+        for cname, c in (t.get("classOcrConfig") or {}).items():
+            if c.get("classifyEnabled") and c.get("classifyPassLabel"):
+                classify[cname] = {"pass_label": c["classifyPassLabel"],
+                                   "min_conf": c.get("classifyMinConf", 0.5),
+                                   "margin": c.get("classifyMargin", 0.12)}
+        tasks.append({
+            "name": t.get("name") or det,
+            "detector_tflite": os.path.join(mdir, det) if det else "",
+            "detector_labels": labels_for(det) if det else "",
+            "light_filter": t.get("light_filter") or "none",
+            "mandatory_classes": ", ".join(t.get("mandatoryClasses") or []),
+            "ignored_classes": ", ".join(t.get("ignoredClasses") or []),
+            "classify": classify,
+        })
+    return {
+        "app_name": config.get("app_name", ""),
+        "detector_threshold": config.get("confidence_threshold", 0.5),
+        "has_config": bool(config),
+        "classifier": classifier,
+        "tasks": tasks,
+        "models": kinds,
+    }
+
+
 # ---------- web ----------
 app = Flask(__name__)
+
+
+@app.route("/load_build", methods=["POST"])
+def load_build_route():
+    try:
+        f = request.files.get("build")
+        folder = request.form.get("folder", "").strip().strip('"')
+        if f is not None and f.filename:
+            out = extract_build(os.path.splitext(f.filename)[0], data=f.read())
+        elif folder and os.path.isdir(folder):
+            out = extract_build(os.path.basename(folder.rstrip("/\\")), folder=folder)
+        else:
+            return jsonify({"error": "Choose an .apk / .zip file or give an exported folder path"}), 400
+        return jsonify(describe_build(out))
+    except Exception as e:
+        import traceback
+
+        return jsonify({"error": str(e), "trace": traceback.format_exc()}), 400
 
 
 @app.route("/")
