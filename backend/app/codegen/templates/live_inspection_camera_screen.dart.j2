@@ -13,6 +13,7 @@ import '../ml/detection_result.dart';
 import '../services/torch_session.dart';
 import '../services/camera_prefs.dart';
 import '../widgets/detection_overlay.dart';
+{% if debug_filter %}import 'filter_debug_screen.dart';{% endif %}
 import 'package:flutter/foundation.dart' show compute;
 
 /// Live Scan (Beta) for multiclass/mandatory-class tasks -- mirrors the
@@ -1694,6 +1695,18 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       if (mandatoryClasses.isEmpty) _addLog("WARNING: no mandatoryClasses configured — treating all as mandatory");
       _addLog("Pass: ${targetClasses.join(', ')}  Fail: ${failClasses.join(', ')}");
 
+{% if debug_filter %}
+      // Filter debug app: show the captured picture before and after the light filter, then go back to watching.
+      final debugImage = orientedImage;
+      if (debugImage != null && mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => FilterDebugScreen(image: debugImage, filterName: ModelManager.lightFilter),
+        ));
+        if (mounted) setState(() => _isAnalyzing = false);
+        _startWatching();
+        return;
+      }
+{% endif %}
       // At the timeout the last frame goes through the full image detection (as a photo would).
       final allDetections = (live && !timedOut)
           ? tickDetections!
@@ -3068,6 +3081,7 @@ import '../ml/detection_result.dart';
 import '../services/torch_session.dart';
 import '../services/camera_prefs.dart';
 import '../widgets/detection_overlay.dart';
+{% if debug_filter %}import 'filter_debug_screen.dart';{% endif %}
 import 'package:flutter/foundation.dart' show compute;
 
 /// Live Scan (Beta) -- experimental alternative to the normal "aim, tap,
@@ -4481,6 +4495,18 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       final List<String> targetClasses = List<String>.from(currentTask['classes'] ?? []);
       _addLog("Target: ${targetClasses.join(', ')}");
 
+{% if debug_filter %}
+      // Filter debug app: show the captured picture before and after the light filter, then go back to watching.
+      final debugImage = orientedImage;
+      if (debugImage != null && mounted) {
+        await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => FilterDebugScreen(image: debugImage, filterName: ModelManager.lightFilter),
+        ));
+        if (mounted) setState(() => _isAnalyzing = false);
+        _startWatching();
+        return;
+      }
+{% endif %}
       final allDetections = live
           ? tickDetections!
           : (orientedImage != null

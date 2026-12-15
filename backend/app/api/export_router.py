@@ -73,7 +73,7 @@ def download_apk(app_id: str, db: StateDBConnector = Depends(get_db_connector)):
     return FileResponse(
         app["apk_path"],
         media_type="application/vnd.android.package-archive",
-        filename=f"{app['name'].lower().replace(' ', '_')}.apk"
+        filename=f"{app['name'].lower().replace(' ', '_')}{'_filter_debug' if 'filterdebug' in app['apk_path'] else ''}.apk"
     )
 
 @router.post("/{app_id}/export")
