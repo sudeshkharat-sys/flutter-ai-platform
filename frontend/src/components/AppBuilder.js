@@ -965,14 +965,23 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
 
   const handleUpdateDefaultAI = (index, field, value) => {
     const newConfigs = [...defaultAIConfigs];
-    const oldSig = taskSig(newConfigs[index]);
+    const before = { ...newConfigs[index] };   // the config as it was, before this change
     newConfigs[index][field] = value;
     if (field === 'lightFilter') {
       // An already-saved profile keeps its own copy of every task for each code (the review table).
       // Without this the new filter only changed the default block, and the build kept the old filter.
+      // Same task = same model, same old filter, same mandatory/ignored classes, same instruction (when the
+      // default has one). The 'class' field is NOT compared: a multi-class task stores it differently.
+      const key = (a) => [...(a || [])].sort().join(',');
+      const sameTask = (t) =>
+        t.modelId === before.modelId &&
+        (t.lightFilter || 'none') === (before.lightFilter || 'none') &&
+        (!before.instruction || (t.instruction || '') === before.instruction) &&
+        key(t.mandatoryClasses) === key(before.mandatoryClasses) &&
+        key(t.ignoredClasses) === key(before.ignoredClasses);
       setReviewData(prev => prev.map(row => ({
         ...row,
-        selectedAIModels: (row.selectedAIModels || []).map(t => (taskSig(t) === oldSig ? { ...t, lightFilter: value } : t)),
+        selectedAIModels: (row.selectedAIModels || []).map(t => (sameTask(t) ? { ...t, lightFilter: value } : t)),
       })));
     }
     if (field === 'modelId') {
