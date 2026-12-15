@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getApp, getModels, buildAPK, downloadAPK, apkUrl, downloadPcPack, updateApp, uploadModel, getModelStatus, extractClasses, createApp, getMasterMappings, getEngineMappings, getPlants, savePlant, deletePlant, uploadReferenceImage, getReferenceImageUrl, uploadOcrModel, replaceModelPt } from '../api';
+import { getApp, getModels, buildAPK, downloadAPK, apkUrl, downloadPcPack, downloadTesterPack, updateApp, uploadModel, getModelStatus, extractClasses, createApp, getMasterMappings, getEngineMappings, getPlants, savePlant, deletePlant, uploadReferenceImage, getReferenceImageUrl, uploadOcrModel, replaceModelPt } from '../api';
 import ConfirmModal from './ConfirmModal';
 
 const C = {
@@ -189,6 +189,21 @@ export default function AppBuilder() {
     }
   };
 
+  // "Download Tester Pack": the APK tester platform + this app's models and settings (unzip, run.bat, test a photo)
+  const handleDownloadTesterPack = async () => {
+    try {
+      const r = await downloadTesterPack(id);
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `${app.name.toLowerCase().replace(/ /g, '_')}_tester_pack.zip`;
+      a.click(); URL.revokeObjectURL(url);
+    } catch (e) {
+      let msg = 'Tester pack download failed.';
+      try { msg = JSON.parse(await e.response.data.text()).detail || msg; } catch { /* keep default */ }
+      alert(msg);
+    }
+  };
+
   // Swap in an updated .pt for a model already in this app. Same model id, so the
   // tasks keep their Mandatory/Ignore class rules -- nothing to set up again.
   const [replacingId, setReplacingId] = useState(null);
@@ -324,6 +339,24 @@ export default function AppBuilder() {
              }}
            >
              <Download size={18} /> Download for PC
+           </button>
+           <button
+             onClick={handleDownloadTesterPack}
+             title="Test photos on your PC with this app's models and settings (unzip, run.bat)"
+             style={{
+               background: 'transparent',
+               color: 'var(--accent)',
+               border: '1px solid var(--accent)',
+               padding: '10px 20px',
+               borderRadius: 8,
+               fontWeight: 700,
+               cursor: 'pointer',
+               display: 'flex',
+               alignItems: 'center',
+               gap: 8
+             }}
+           >
+             <Download size={18} /> Download Tester Pack
            </button>
            {isReady && (
              <button 

@@ -40,7 +40,9 @@ BUILDS_DIR = os.path.join(HERE, "builds")
 # ---------- light filters (same python code as lighting_test) ----------
 FILTERS = {}
 try:
+    # in the repo it is ../lighting_test, inside a Tester Pack it is ./lighting_test
     sys.path.insert(0, os.path.join(HERE, "..", "lighting_test"))
+    sys.path.insert(0, os.path.join(HERE, "lighting_test"))
     from lighting_test import MAKERS  # needs opencv-python
 
     FILTERS = {k: v for k, v in MAKERS.items() if k != "original"}
@@ -779,6 +781,28 @@ def describe_build(folder):
 
 # ---------- web ----------
 app = Flask(__name__)
+
+
+@app.route("/builds")
+def builds_list():
+    """Builds already inside builds/ (a Tester Pack brings one), newest first."""
+    if not os.path.isdir(BUILDS_DIR):
+        return jsonify([])
+    names = [n for n in os.listdir(BUILDS_DIR) if os.path.isdir(os.path.join(BUILDS_DIR, n, "models"))]
+    names.sort(key=lambda n: os.path.getmtime(os.path.join(BUILDS_DIR, n)), reverse=True)
+    return jsonify(names)
+
+
+@app.route("/open_build")
+def open_build_route():
+    name = os.path.basename(request.args.get("name", ""))
+    folder = os.path.join(BUILDS_DIR, name)
+    if not name or not os.path.isdir(os.path.join(folder, "models")):
+        return jsonify({"error": "Build not found"}), 404
+    try:
+        return jsonify(describe_build(folder))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
 
 
 @app.route("/load_build", methods=["POST"])

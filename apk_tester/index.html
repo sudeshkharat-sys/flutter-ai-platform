@@ -73,8 +73,16 @@ const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 fetch('/settings').then(r=>r.json()).then(d=>{
   $('light_filter').innerHTML=d.filters.map(f=>`<option>${esc(f)}</option>`).join('');
   ids.forEach(i=>$(i).value=d.settings[i]);
+  autoOpenBuild();
 });
 let BUILD=null;
+// a Tester Pack brings its build inside builds/: open it by itself (after the filter list is ready)
+function autoOpenBuild(){
+  fetch('/builds').then(r=>r.json()).then(list=>{
+    if(!list.length) return;
+    fetch('/open_build?name='+encodeURIComponent(list[0])).then(r=>r.json()).then(d=>{ if(!d.error) applyBuild(d); });
+  });
+}
 async function loadBuild(){
   const fd=new FormData();
   const f=$('build_file').files[0]; if(f) fd.append('build',f);
@@ -83,6 +91,9 @@ async function loadBuild(){
   const r=await fetch('/load_build',{method:'POST',body:fd}); const d=await r.json();
   $('bstatus').textContent='';
   if(d.error){$('binfo').innerHTML=`<span class="no">${esc(d.error)}</span>`;return}
+  applyBuild(d);
+}
+function applyBuild(d){
   BUILD=d;
   let h=`<b>${esc(d.app_name||'build')}</b> &nbsp; detector threshold ${d.detector_threshold}`
     +(d.has_config?'':' <span class="small">(old build: no tester_config.json, threshold assumed 0.5)</span>')

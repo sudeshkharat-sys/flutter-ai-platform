@@ -108,6 +108,9 @@ export const apkUrl = (id) => `${API_BASE}/apps/${id}/apk`;
 export const downloadPcPack = (id) =>
   api.get(`/apps/${id}/pc-export`, { responseType: 'blob' });
 
+export const downloadTesterPack = (id) =>
+  api.get(`/apps/${id}/tester-pack`, { responseType: 'blob' });
+
 // ── Studio bundle (download / upload everything) ─────────────────────────────
 export const downloadBundle = (appId) =>
   api.get(`/bundle/export/${appId}`, { responseType: 'blob' });

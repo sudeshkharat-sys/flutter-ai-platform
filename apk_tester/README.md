@@ -11,6 +11,12 @@ Double-click `run.bat` (first time it installs what it needs), or in PowerShell:
 
 Then open http://localhost:5055
 
+## Three ways to get a build into the tester
+1. **Download Tester Pack** (dashboard, app page): a zip with this tester AND the app's models and settings.
+   Unzip, double-click `run.bat`: the build opens by itself. No APK needed.
+2. **The downloaded APK** ("Download Ready APK"): upload it in step 1 on the page.
+3. **The exported project folder** on the build PC (`backend\data\exports\<id>\<project>`): paste its path in step 1.
+
 ## Use (easiest): load the build
 1. Step 1: upload the built `.apk` (or the exported project `.zip` / folder). The tester takes out the
    models, labels and every task's settings (thresholds, crop margin, pass label, classes, light filter).
