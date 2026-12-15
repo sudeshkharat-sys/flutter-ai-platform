@@ -28,11 +28,16 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
   List<DetectionResult> _beforeDets = [];
   List<DetectionResult> _afterDets = [];
   double _aspect = 1.0; // width / height of the picture
+  double _detThr = 0.5; // detector threshold being tested
+{% if classifier_enabled %}  double _clsThr = 0.5; // classifier minimum confidence being tested
+{% endif %}  bool _running = false;
 
   @override
   void initState() {
     super.initState();
-    // let the screen draw once (spinner), then do the slow work
+    _detThr = ModelManager().confidenceThreshold;
+{% if classifier_enabled %}    _clsThr = ModelManager.classifierMinConf;
+{% endif %}    // let the screen draw once (spinner), then do the slow work
     WidgetsBinding.instance.addPostFrameCallback((_) => _run());
   }
 
@@ -50,18 +55,12 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
       final bool hasFilter = ModelManager.hasLightFilter;
       final img.Image filtered = hasFilter ? ModelManager.applyFlatFilter(photo) : small;
 
-      final before = await ModelManager().predictWithoutFilter(photo);
-      final after = await ModelManager().predictImage(photo); // this one uses the task's filter
-
+      _aspect = small.width / small.height;
+      _beforeJpg = Uint8List.fromList(img.encodeJpg(small, quality: 88));
+      _afterJpg = Uint8List.fromList(img.encodeJpg(filtered, quality: 88));
+      await _detect();
       if (!mounted) return;
-      setState(() {
-        _aspect = small.width / small.height;
-        _beforeJpg = Uint8List.fromList(img.encodeJpg(small, quality: 88));
-        _afterJpg = Uint8List.fromList(img.encodeJpg(filtered, quality: 88));
-        _beforeDets = before;
-        _afterDets = after;
-        _loading = false;
-      });
+      setState(() => _loading = false);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -69,6 +68,56 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
         _loading = false;
       });
     }
+  }
+
+  /// Runs the model on the original and on the filtered picture with the thresholds set on the sliders.
+  Future<void> _detect() async {
+    ModelManager().confidenceThreshold = _detThr;
+{% if classifier_enabled %}    ModelManager.setClassifierMinConf(_clsThr);
+{% endif %}    setState(() => _running = true);
+    final before = await ModelManager().predictWithoutFilter(widget.image);
+    final after = await ModelManager().predictImage(widget.image); // this one uses the task's filter
+    if (!mounted) return;
+    setState(() {
+      _beforeDets = before;
+      _afterDets = after;
+      _running = false;
+    });
+  }
+
+  /// "Max_reg 94%"  or, when the region classifier ran, "Max_reg 94%  ->  locked 81%".
+  String _line(DetectionResult d) {
+    final base = '${d.className}  ${_pct(d.confidence)}';
+    if (d.classifierLabel == null) return base;
+    final c = d.classifierConfidence == null ? '' : ' ${_pct(d.classifierConfidence!)}';
+    if (d.classifierLabel == 'uncertain') return '$base  ->  uncertain (best$c)';
+    return '$base  ->  ${d.classifierLabel}$c';
+  }
+
+  Widget _sliders() {
+    Widget row(String name, double v, double max, ValueChanged<double> onChanged) {
+      return Row(children: [
+        SizedBox(width: 130, child: Text('$name  ${(v * 100).toStringAsFixed(0)}%', style: const TextStyle(color: Colors.white, fontSize: 12))),
+        Expanded(
+          child: Slider(value: v.clamp(0.05, max).toDouble(), min: 0.05, max: max, divisions: 19, onChanged: _running ? null : onChanged),
+        ),
+      ]);
+    }
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(color: const Color(0xFF1A1A24), borderRadius: BorderRadius.circular(8)),
+      child: Column(children: [
+        row('Detector min', _detThr, 0.95, (v) => setState(() => _detThr = v)),
+{% if classifier_enabled %}        row('Classifier min', _clsThr, 0.95, (v) => setState(() => _clsThr = v)),
+{% endif %}        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton(
+            onPressed: _running ? null : _detect,
+            child: Text(_running ? 'Running...' : 'Run again with these thresholds', style: const TextStyle(color: Colors.white)),
+          ),
+        ),
+      ]),
+    );
   }
 
   String _pct(double c) => '${(c * 100).toStringAsFixed(0)}%';
@@ -143,7 +192,7 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
             const SizedBox(height: 4),
             for (final d in sorted)
-              Text('${d.className}  ${_pct(d.confidence)}',
+              Text(_line(d),
                   style: const TextStyle(color: Colors.white70, fontSize: 12)),
           ],
         ),
@@ -206,6 +255,8 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
                           child: Text('This task has no light filter, so both sides are the same.',
                               style: TextStyle(color: Colors.amber, fontSize: 12)),
                         ),
+                      _sliders(),
+                      const SizedBox(height: 8),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

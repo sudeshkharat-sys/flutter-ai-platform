@@ -2324,11 +2324,20 @@ class ModelManager {
   };
 
   /// className -> minimum confidence; below it the answer is "uncertain" (a fail).
-  static const Map<String, double> _classClassifyMinConf = {
+  // (final, not const: the filter debug app changes these to test other thresholds)
+  static final Map<String, double> _classClassifyMinConf = {
 {% set seen_cls_c = namespace(keys=[]) %}{% for task in models_manifest %}{% for cls, cfg in (task.classOcrConfig or {}).items() %}{% if cfg.classifyEnabled and cfg.classifyPassLabel and cls not in seen_cls_c.keys %}{% set seen_cls_c.keys = seen_cls_c.keys + [cls] %}
     '{{ cls }}': {{ (cfg.classifyMinConf if cfg.classifyMinConf is number else 0.5) | float }},
 {% endif %}{% endfor %}{% endfor %}
   };
+
+  /// Filter debug app: the minimum confidence used for every classified class.
+  static double get classifierMinConf => _classClassifyMinConf.isEmpty ? 0.5 : _classClassifyMinConf.values.first;
+  static void setClassifierMinConf(double v) {
+    for (final k in _classClassifyMinConf.keys.toList()) {
+      _classClassifyMinConf[k] = v;
+    }
+  }
 
   /// className -> crop margin (fraction of the box size added on every side).
   static const Map<String, double> _classClassifyMargin = {
