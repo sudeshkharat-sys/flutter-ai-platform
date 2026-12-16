@@ -1614,7 +1614,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {isReviewing && (
               <button onClick={() => setShowTaskImages(true)} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: `1px solid ${C.accent}`, background: 'transparent', color: C.accent, fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>
-                <ImageIcon size={14} /> Task Images
+                <ImageIcon size={14} /> Task Images &amp; Filters
               </button>
             )}
             <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: C.muted, fontSize: 32, cursor: 'pointer' }}>×</button>
@@ -2492,11 +2492,13 @@ function TaskImagesModal({ reviewData, models, onChange, onClose }) {
           modelName: model ? model.vision_project_name : '',
           className: ai.class || '',
           image: ai.referenceImage || null,
+          filter: ai.lightFilter || 'none',
           vins: [],
         };
         tasks.push(found);
       }
       if (!found.image && ai.referenceImage) found.image = ai.referenceImage;
+      if ((ai.lightFilter || 'none') !== found.filter) found.filter = 'mixed'; // VINs of this task use different filters
       if (!found.vins.includes(row.model_code)) found.vins.push(row.model_code);
     });
   });
@@ -2507,6 +2509,17 @@ function TaskImagesModal({ reviewData, models, onChange, onClose }) {
       ...row,
       selectedAIModels: (row.selectedAIModels || []).map((ai) =>
         ai.modelId && taskKey(ai) === key ? { ...ai, referenceImage: filename } : ai
+      ),
+    }));
+    onChange(newData);
+  };
+
+  // Put one light filter on every VIN that has this task ('none' = no filter, the default)
+  const setTaskFilter = (key, filter) => {
+    const newData = reviewData.map((row) => ({
+      ...row,
+      selectedAIModels: (row.selectedAIModels || []).map((ai) =>
+        ai.modelId && taskKey(ai) === key ? { ...ai, lightFilter: filter } : ai
       ),
     }));
     onChange(newData);
@@ -2526,11 +2539,11 @@ function TaskImagesModal({ reviewData, models, onChange, onClose }) {
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={onClose}>
       <div style={{ background: '#1e1f26', color: '#eee', width: 'min(900px, 94vw)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', borderRadius: 14, padding: 22, boxShadow: '0 10px 40px #000a' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <div style={{ fontWeight: 900, fontSize: 16 }}>Task Images ({tasks.length} unique tasks)</div>
+          <div style={{ fontWeight: 900, fontSize: 16 }}>Task Images &amp; Filters ({tasks.length} unique tasks)</div>
           <button type="button" onClick={onClose} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid #8886', background: 'transparent', color: 'inherit', cursor: 'pointer' }}>Done</button>
         </div>
         <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 12 }}>
-          Upload one image per task. It is used for every VIN that has this task.
+          Set one image and one light filter per task. They are used for every VIN that has this task (you can still change a single VIN in the table; the default filter is None).
         </div>
 
         {/* overflow: auto gives both the vertical and the horizontal scroll bar */}
@@ -2543,6 +2556,7 @@ function TaskImagesModal({ reviewData, models, onChange, onClose }) {
                 <th style={{ padding: 10 }}>Model / Class</th>
                 <th style={{ padding: 10 }}>Used in VINs</th>
                 <th style={{ padding: 10 }}>Image</th>
+                <th style={{ padding: 10 }}>Light filter</th>
               </tr>
             </thead>
             <tbody>
@@ -2581,10 +2595,25 @@ function TaskImagesModal({ reviewData, models, onChange, onClose }) {
                       )}
                     </div>
                   </td>
+                  <td style={{ padding: 10 }}>
+                    <select
+                      value={t.filter}
+                      onChange={(e) => setTaskFilter(t.key, e.target.value)}
+                      style={{ background: '#2a2b33', color: '#eee', border: '1px solid #8886', borderRadius: 6, padding: '6px 8px', fontSize: 12, maxWidth: 200 }}>
+                      {t.filter === 'mixed' && <option value="mixed" disabled>Mixed (differs by VIN)</option>}
+                      <option value="none">None</option>
+                      <option value="flat">Flat</option>
+                      {LIGHT_FILTER_GROUPS.map(group => (
+                        <optgroup key={group.label} label={group.label}>
+                          {group.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </td>
                 </tr>
               ))}
               {tasks.length === 0 && (
-                <tr><td colSpan={5} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>No tasks configured yet.</td></tr>
+                <tr><td colSpan={6} style={{ padding: 20, textAlign: 'center', opacity: 0.7 }}>No tasks configured yet.</td></tr>
               )}
             </tbody>
           </table>
