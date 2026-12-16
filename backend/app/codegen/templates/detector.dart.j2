@@ -248,8 +248,35 @@ class ModelManager {
     return _ocrSimilarity(read, target) >= 0.9;
   }
 
-  static bool _matchesAnyTarget(String read, List<String> targets, {bool contains = false}) =>
-      targets.any((t) => _matchesOneTarget(read, t, contains: contains));
+  static bool _matchesAnyTarget(String read, List<String> targets, {bool contains = false}) {
+    if (targets.any((t) => _matchesOneTarget(read, t, contains: contains))) return true;
+    // Nearest word (Contains mode, two or more allowed words, e.g. "Petrol | Diesel"): a read like "DISLE" is
+    // not a clean match for any word, but it is MUCH closer to one word than to the others, so it counts.
+    if (!contains || targets.length < 2 || read.isEmpty) return false;
+    final dists = [for (final t in targets) _nearestDistance(read, t)];
+    int best = 0;
+    for (int i = 1; i < dists.length; i++) {
+      if (dists[i] < dists[best]) best = i;
+    }
+    int second = 99;
+    for (int i = 0; i < dists.length; i++) {
+      if (i != best && dists[i] < second) second = dists[i];
+    }
+    return targets[best].length >= 5 && dists[best] <= 3 && second - dists[best] >= 2;
+  }
+
+  /// Smallest edit distance between the target and the whole read or any part of the read of about the target's length.
+  static int _nearestDistance(String read, String target) {
+    int best = _levenshtein(read, target);
+    for (int i = 0; i < read.length; i++) {
+      for (final len in [target.length - 1, target.length, target.length + 1, target.length + 2]) {
+        if (len < 1 || i + len > read.length) continue;
+        final dist = _levenshtein(read.substring(i, i + len), target);
+        if (dist < best) best = dist;
+      }
+    }
+    return best;
+  }
 
   /// Best similarity of the read against any of the allowed targets.
   static double _bestScore(String read, List<String> targets) {
@@ -1544,6 +1571,11 @@ class ModelManager {
     final pngBytes = useFlat
         ? filteredJpgFor(orientedImage)!
         : (orientedPngBytes ?? Uint8List.fromList(img.encodeJpg(orientedImage, quality: 92)));
+    // Light filter: the region classifier also looks at the FILTERED picture (the same kind of picture the
+    // dataset was made from); the OCR below keeps the original.
+{% if classifier_enabled %}
+    final img.Image classifierSource = useFlat ? (img.decodeImage(pngBytes) ?? orientedImage) : orientedImage;
+{% endif %}
     final detections = await compute(_runInferencePng, {
       'pngBytes': pngBytes,
       'interpreter_address': _interpreter!.address,
@@ -1573,9 +1605,9 @@ class ModelManager {
       // character boxes found inside this region to build its line crops.
       withOcr.add(await _runOcrOnBbox(det, orientedImage, allDetections: detections{% if ocr_use_charonly_detector %}, charOnlyDetections: charOnlyDetections{% endif %}));
     }
-    return {% if classifier_enabled %}await _applyClassifier(withOcr, orientedImage){% else %}withOcr{% endif %};
+    return {% if classifier_enabled %}await _applyClassifier(withOcr, classifierSource){% else %}withOcr{% endif %};
 {% else %}
-    return {% if classifier_enabled %}await _applyClassifier(detections, orientedImage){% else %}detections{% endif %};
+    return {% if classifier_enabled %}await _applyClassifier(detections, classifierSource){% else %}detections{% endif %};
 {% endif %}
   }
 
@@ -2466,6 +2498,7 @@ class ModelManager {
         'cropPngBytes': Uint8List.fromList(img.encodePng(crop)),
         'interpreter_address': interp.address,
         'inputSize': _classifierInputSize,
+        'minConf': _classClassifyMinConf[det.className] ?? 0.5,
       });
       if (probs == null || probs.isEmpty) return det;
       return _withClassifierAnswer(det, probs);
@@ -2489,7 +2522,8 @@ class ModelManager {
     final out = List<DetectionResult>.from(dets);
     for (final e in bestIdx.entries) {
       try {
-        final probs = _classifyCrop(_cropForClassifier(dets[e.value], source), interpreterAddress, _classifierInputSize);
+        final probs = _classifyCropTurning(_cropForClassifier(dets[e.value], source), interpreterAddress, _classifierInputSize,
+            _classClassifyMinConf[dets[e.value].className] ?? 0.5);
         if (probs != null && probs.isNotEmpty) out[e.value] = _withClassifierAnswer(dets[e.value], probs);
       } catch (e2) {
         debugPrint('[Classifier] tick inference failed: $e2');
@@ -2502,7 +2536,23 @@ class ModelManager {
   static List<double>? _runClassifierIsolate(Map<String, dynamic> args) {
     final crop = img.decodePng(args['cropPngBytes'] as Uint8List);
     if (crop == null) return null;
-    return _classifyCrop(crop, args['interpreter_address'] as int, args['inputSize'] as int);
+    return _classifyCropTurning(crop, args['interpreter_address'] as int, args['inputSize'] as int,
+        (args['minConf'] as num?)?.toDouble() ?? 0.5);
+  }
+
+  /// Classifies the crop. Only when the answer is NOT confident (below [minConf]) it also tries the crop turned
+  /// 90 / 180 / 270 degrees (tilted or upside-down text) and keeps the most confident answer. A confident
+  /// first answer costs nothing extra. Works well when the classifier was trained with rotated pictures.
+  static List<double>? _classifyCropTurning(img.Image crop, int interpreterAddress, int size, double minConf) {
+    var best = _classifyCrop(crop, interpreterAddress, size);
+    if (best == null || best.isEmpty) return best;
+    double top(List<double> p) => p.reduce((a, b) => a > b ? a : b);
+    if (top(best) >= minConf) return best;
+    for (final angle in [90, 180, 270]) {
+      final probs = _classifyCrop(img.copyRotate(crop, angle: angle), interpreterAddress, size);
+      if (probs != null && probs.isNotEmpty && top(probs) > top(best)) best = probs;
+    }
+    return best;
   }
 
   /// Ultralytics classification preprocessing (shorter side -> size, centre
