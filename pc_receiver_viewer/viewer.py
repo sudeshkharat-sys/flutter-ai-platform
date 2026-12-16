@@ -2621,7 +2621,8 @@ def _rows_for_day(day: str) -> dict[str, list[dict]]:
         if label in out:                           # two apps with the same display name
             label = f"{label} ({safe})"
         out[label] = [r for r in rows if _shift_day(r) == day]
-    return out
+    # A to Z by the name shown in the viewer (the display name), not by the internal folder name
+    return dict(sorted(out.items(), key=lambda item: item[0].lower()))
 
 
 def _blank_count() -> dict:
