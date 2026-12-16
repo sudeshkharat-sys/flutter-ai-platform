@@ -19,8 +19,8 @@ def get_db_connector():
         pass
 
 @router.post("/{app_id}/build")
-def trigger_build(app_id: str, db: StateDBConnector = Depends(get_db_connector)):
-    """Trigger an APK build for the app."""
+def trigger_build(app_id: str, debug_filter: bool = False, db: StateDBConnector = Depends(get_db_connector)):
+    """Trigger an APK build for the app. debug_filter=true builds the filter debug app."""
     rows = db.execute_query(ProjectQueries.GET_PROJECT_BY_ID, {"id": app_id})
     if not rows:
         raise HTTPException(status_code=404, detail="App project not found")
@@ -52,7 +52,7 @@ def trigger_build(app_id: str, db: StateDBConnector = Depends(get_db_connector))
     db.execute_update(ProjectQueries.UPDATE_PROJECT, params)
 
     # In a real environment with Celery worker running:
-    build_apk_task.delay(app_id)
+    build_apk_task.delay(app_id, debug_filter)
     
     return {"status": "building", "message": "APK build started in background"}
 
@@ -73,7 +73,7 @@ def download_apk(app_id: str, db: StateDBConnector = Depends(get_db_connector)):
     return FileResponse(
         app["apk_path"],
         media_type="application/vnd.android.package-archive",
-        filename=f"{app['name'].lower().replace(' ', '_')}.apk"
+        filename=f"{app['name'].lower().replace(' ', '_')}{'_filter_debug' if 'filterdebug' in app['apk_path'] else ''}.apk"
     )
 
 @router.post("/{app_id}/export")

@@ -1,0 +1,375 @@
+// Filter debug screen (only in the "Filter Debug APK").
+// Shows the photo the user just took two times, side by side (like the sheet made by lighting_test.py):
+//   left  = original picture, detections found on it
+//   right = picture after the task's light filter, detections found on it
+// Below: every detection with its percentage, and how the percentage changed.
+// To try something new, change this one file and build a new debug APK.
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+import '../ml/detector.dart';
+import '../ml/detection_result.dart';
+
+class FilterDebugScreen extends StatefulWidget {
+  final img.Image image; // the photo, already turned the right way up
+  final String filterName; // light filter of the current task ('none' = no filter)
+
+  const FilterDebugScreen({super.key, required this.image, required this.filterName});
+
+  @override
+  State<FilterDebugScreen> createState() => _FilterDebugScreenState();
+}
+
+class _FilterDebugScreenState extends State<FilterDebugScreen> {
+  bool _loading = true;
+  String _error = '';
+  Uint8List? _beforeJpg;
+  Uint8List? _afterJpg;
+  List<DetectionResult> _beforeDets = [];
+  List<DetectionResult> _afterDets = [];
+  double _aspect = 1.0; // width / height of the picture
+  double _detThr = 0.5; // detector threshold being tested
+{% if classifier_enabled %}  double _clsThr = 0.5; // classifier minimum confidence being tested
+{% endif %}  bool _running = false;
+{% if classifier_enabled %}  double _margin = 0.12; // classifier crop margin being tested
+  List<Map<String, dynamic>> _cls = []; // className, crop (jpg), probs of the classifier for the best box of each class
+{% endif %}
+  @override
+  void initState() {
+    super.initState();
+    _detThr = ModelManager().confidenceThreshold;
+{% if classifier_enabled %}    _clsThr = ModelManager.classifierMinConf;
+    _margin = ModelManager.classifierMargin;
+{% endif %}    // let the screen draw once (spinner), then do the slow work
+    WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+  }
+
+  Future<void> _run() async {
+    try {
+      final photo = widget.image;
+
+      // small copy for showing (boxes use 0..1 positions, so the size does not matter)
+      img.Image small = photo;
+      if (photo.width > 1024 || photo.height > 1024) {
+        small = photo.width >= photo.height
+            ? img.copyResize(photo, width: 1024)
+            : img.copyResize(photo, height: 1024);
+      }
+      final bool hasFilter = ModelManager.hasLightFilter;
+      final img.Image filtered = hasFilter ? ModelManager.applyFlatFilter(photo) : small;
+
+      _aspect = small.width / small.height;
+      _beforeJpg = Uint8List.fromList(img.encodeJpg(small, quality: 88));
+      _afterJpg = Uint8List.fromList(img.encodeJpg(filtered, quality: 88));
+      await _detect();
+      if (!mounted) return;
+      setState(() => _loading = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  /// Runs the model on the original and on the filtered picture with the thresholds set on the sliders.
+  Future<void> _detect() async {
+    ModelManager().confidenceThreshold = _detThr;
+{% if classifier_enabled %}    ModelManager.setClassifierMinConf(_clsThr);
+    ModelManager.setClassifierMargin(_margin);
+{% endif %}    setState(() => _running = true);
+    final before = await ModelManager().predictWithoutFilter(widget.image);
+    final after = await ModelManager().predictImage(widget.image); // this one uses the task's filter
+{% if classifier_enabled %}    // what the classifier sees: the best box of every classified class, and every label's percentage
+    final List<Map<String, dynamic>> cls = [];
+    final Map<String, DetectionResult> best = {};
+    for (final d in after) {
+      if (!ModelManager.isClassifiedClass(d.className)) continue;
+      if (!best.containsKey(d.className) || d.confidence > best[d.className]!.confidence) best[d.className] = d;
+    }
+    for (final e in best.entries) {
+      final r = await ModelManager().debugClassify(e.value, widget.image);
+      if (r != null) cls.add({'className': e.key, 'crop': r['crop'], 'probs': r['probs']});
+    }
+{% endif %}    if (!mounted) return;
+    setState(() {
+      _beforeDets = before;
+      _afterDets = after;
+{% if classifier_enabled %}      _cls = cls;
+{% endif %}      _running = false;
+    });
+  }
+
+{% if classifier_enabled %}  /// Crop seen by the classifier + the percentage of every label.
+  Widget _classifierPanel() {
+    if (_cls.isEmpty) return const SizedBox();
+    final labels = ModelManager.classifierLabels;
+    final panels = <Widget>[];
+    for (final c in _cls) {
+      final probs = List<double>.from(c['probs'] as List);
+      final order = List<int>.generate(probs.length, (i) => i)..sort((a, b) => probs[b].compareTo(probs[a]));
+      panels.add(Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(color: const Color(0xFF1A1A24), borderRadius: BorderRadius.circular(8)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.memory(c['crop'] as Uint8List, width: 110, fit: BoxFit.contain)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${c['className']} crop (this is what the classifier sees)', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              const SizedBox(height: 4),
+              for (final i in order)
+                Text('${i < labels.length ? labels[i] : 'id $i'}   ${_pct(probs[i])}',
+                    style: TextStyle(color: i == order.first ? Colors.greenAccent : Colors.white70, fontSize: 13, fontWeight: i == order.first ? FontWeight.w800 : FontWeight.w400)),
+            ]),
+          ),
+        ]),
+      ));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 14),
+      const Text('Classifier check', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+      ...panels,
+    ]);
+  }
+{% endif %}
+
+  /// "Max_reg 94%"  or, when the region classifier ran, "Max_reg 94%  ->  locked 81%".
+  String _line(DetectionResult d) {
+    final base = '${d.className}  ${_pct(d.confidence)}';
+    if (d.classifierLabel == null) return base;
+    final c = d.classifierConfidence == null ? '' : ' ${_pct(d.classifierConfidence!)}';
+    if (d.classifierLabel == 'uncertain') return '$base  ->  uncertain (best$c)';
+    return '$base  ->  ${d.classifierLabel}$c';
+  }
+
+  Widget _sliders() {
+    Widget row(String name, double v, double max, ValueChanged<double> onChanged) {
+      return Row(children: [
+        SizedBox(width: 130, child: Text('$name  ${(v * 100).toStringAsFixed(0)}%', style: const TextStyle(color: Colors.white, fontSize: 12))),
+        Expanded(
+          child: Slider(value: v.clamp(0.05, max).toDouble(), min: 0.05, max: max, divisions: 19, onChanged: _running ? null : onChanged),
+        ),
+      ]);
+    }
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(color: const Color(0xFF1A1A24), borderRadius: BorderRadius.circular(8)),
+      child: Column(children: [
+        row('Detector min', _detThr, 0.95, (v) => setState(() => _detThr = v)),
+{% if classifier_enabled %}        row('Classifier min', _clsThr, 0.95, (v) => setState(() => _clsThr = v)),
+        row('Crop margin', _margin, 0.6, (v) => setState(() => _margin = v)),
+{% endif %}        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton(
+            onPressed: _running ? null : _detect,
+            child: Text(_running ? 'Running...' : 'Run again with these thresholds', style: const TextStyle(color: Colors.white)),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  String _pct(double c) => '${(c * 100).toStringAsFixed(0)}%';
+
+  /// Highest percentage of each class name.
+  Map<String, double> _bestPerClass(List<DetectionResult> dets) {
+    final Map<String, double> best = {};
+    for (final d in dets) {
+      if (d.confidence > (best[d.className] ?? 0)) best[d.className] = d.confidence;
+    }
+    return best;
+  }
+
+  Widget _picture(Uint8List? jpg, List<DetectionResult> dets) {
+    if (jpg == null) return const SizedBox();
+    return GestureDetector(
+      onTap: () => _openFull(jpg, dets),
+      child: AspectRatio(
+        aspectRatio: _aspect,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.memory(jpg, fit: BoxFit.fill, gaplessPlayback: true),
+            CustomPaint(painter: _BoxPainter(dets)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // full screen, pinch to zoom
+  void _openFull(Uint8List jpg, List<DetectionResult> dets) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+          body: Center(
+            child: InteractiveViewer(
+              maxScale: 8,
+              child: AspectRatio(
+                aspectRatio: _aspect,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.memory(jpg, fit: BoxFit.fill),
+                    CustomPaint(painter: _BoxPainter(dets)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _column(String title, Color color, Uint8List? jpg, List<DetectionResult> dets) {
+    final sorted = [...dets]..sort((a, b) => b.confidence.compareTo(a.confidence));
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13)),
+            const SizedBox(height: 4),
+            _picture(jpg, dets),
+            const SizedBox(height: 6),
+            Text('Detections: ${dets.length}',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+            const SizedBox(height: 4),
+            for (final d in sorted)
+              Text(_line(d),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _changes() {
+    final b = _bestPerClass(_beforeDets);
+    final a = _bestPerClass(_afterDets);
+    final names = {...b.keys, ...a.keys}.toList()..sort();
+    if (names.isEmpty) return const SizedBox();
+    final rows = <Widget>[];
+    for (final n in names) {
+      final bc = b[n];
+      final ac = a[n];
+      String text;
+      Color color = Colors.white70;
+      if (bc != null && ac != null) {
+        final diff = ((ac - bc) * 100).round();
+        text = '$n:  ${_pct(bc)}  ->  ${_pct(ac)}   (${diff >= 0 ? '+' : ''}$diff)';
+        color = diff > 0 ? Colors.greenAccent : (diff < 0 ? Colors.orangeAccent : Colors.white70);
+      } else if (ac != null) {
+        text = '$n:  not found  ->  ${_pct(ac)}   (found only after filter)';
+        color = Colors.greenAccent;
+      } else {
+        text = '$n:  ${_pct(bc!)}  ->  not found   (lost after filter)';
+        color = Colors.redAccent;
+      }
+      rows.add(Text(text, style: TextStyle(color: color, fontSize: 12)));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasFilter = ModelManager.hasLightFilter;
+    return Scaffold(
+      backgroundColor: const Color(0xFF12121A),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF1A1A24),
+        foregroundColor: Colors.white,
+        title: Text('Filter debug  (${widget.filterName})', style: const TextStyle(fontSize: 16)),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error.isNotEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text('Error: $_error', style: const TextStyle(color: Colors.redAccent)),
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!hasFilter)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Text('This task has no light filter, so both sides are the same.',
+                              style: TextStyle(color: Colors.amber, fontSize: 12)),
+                        ),
+                      _sliders(),
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _column('BEFORE (original)', Colors.lightBlueAccent, _beforeJpg, _beforeDets),
+                          _column('AFTER (${widget.filterName})', Colors.greenAccent, _afterJpg, _afterDets),
+                        ],
+                      ),
+{% if classifier_enabled %}                      _classifierPanel(),
+{% endif %}                      const SizedBox(height: 14),
+                      const Text('Change per class (before -> after)',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                      const SizedBox(height: 4),
+                      _changes(),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.camera_alt, color: Colors.white),
+                          label: const Text('Continue', style: TextStyle(color: Colors.white)),
+                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC143C)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+    );
+  }
+}
+
+/// Draws the boxes and "class percent" on a picture. Box positions are 0..1.
+class _BoxPainter extends CustomPainter {
+  final List<DetectionResult> dets;
+  _BoxPainter(this.dets);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = Colors.yellowAccent
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    for (final d in dets) {
+      final rect = Rect.fromLTRB(
+        d.bbox.left * size.width,
+        d.bbox.top * size.height,
+        d.bbox.right * size.width,
+        d.bbox.bottom * size.height,
+      );
+      canvas.drawRect(rect, line);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '${d.className} ${(d.confidence * 100).toStringAsFixed(0)}%',
+          style: const TextStyle(
+              color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold, backgroundColor: Colors.yellowAccent),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(rect.left, rect.top - tp.height < 0 ? rect.top : rect.top - tp.height));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BoxPainter old) => old.dets != dets;
+}

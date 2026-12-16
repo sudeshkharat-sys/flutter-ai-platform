@@ -353,6 +353,12 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
 
     app_name = get_attr(app_project, "name", "My App")
     package_name = get_attr(app_project, "package_name", "com.example.app")
+    # Filter debug build: same app + a screen that shows the photo before and
+    # after the light filter. Own name and package so it installs next to the real app.
+    debug_filter = bool(get_attr(app_project, "debug_filter", False))
+    if debug_filter:
+        app_name = f"{app_name} (Debug)"
+        package_name = f"{package_name}.debug"
     canvas_state = get_attr(app_project, "canvas_state") or []
     
     if isinstance(canvas_state, str):
@@ -371,6 +377,7 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
 
     ctx = {
         "kotlin_version": _detect_kotlin_version(),
+        "debug_filter": debug_filter,
         "app_name": app_name,
         "app_name_slug": _dart_slug(app_name),
         "package_name": package_name,
@@ -679,6 +686,7 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         "lib/database/database.dart": "database.dart.j2",
         "lib/ml/detector.dart": "detector.dart.j2",
         "lib/ml/light_filters.dart": "light_filters.dart.j2",
+        **({"lib/screens/filter_debug_screen.dart": "filter_debug_screen.dart.j2"} if debug_filter else {}),
         "lib/ml/detection_result.dart": "detection_result.dart.j2",
         "lib/widgets/camera_view.dart": "camera_view.dart.j2",
         "lib/widgets/detection_overlay.dart": "detection_overlay.dart.j2",

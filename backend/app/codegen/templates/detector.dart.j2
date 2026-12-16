@@ -1315,6 +1315,17 @@ class ModelManager {
     return applyNewLightFilter(s, lightFilter);
   }
 
+  /// Filter debug app only: detect on the ORIGINAL picture (light filter switched off for this call).
+  Future<List<DetectionResult>> predictWithoutFilter(img.Image orientedImage) async {
+    final saved = lightFilter;
+    lightFilter = 'none';
+    try {
+      return await predictImage(orientedImage);
+    } finally {
+      lightFilter = saved;
+    }
+  }
+
 
   static int effectiveThreads() {
     final int cores = Platform.numberOfProcessors < 1 ? 1 : Platform.numberOfProcessors;
@@ -2313,14 +2324,43 @@ class ModelManager {
   };
 
   /// className -> minimum confidence; below it the answer is "uncertain" (a fail).
-  static const Map<String, double> _classClassifyMinConf = {
+  // (final, not const: the filter debug app changes these to test other thresholds)
+  static final Map<String, double> _classClassifyMinConf = {
 {% set seen_cls_c = namespace(keys=[]) %}{% for task in models_manifest %}{% for cls, cfg in (task.classOcrConfig or {}).items() %}{% if cfg.classifyEnabled and cfg.classifyPassLabel and cls not in seen_cls_c.keys %}{% set seen_cls_c.keys = seen_cls_c.keys + [cls] %}
     '{{ cls }}': {{ (cfg.classifyMinConf if cfg.classifyMinConf is number else 0.5) | float }},
 {% endif %}{% endfor %}{% endfor %}
   };
 
+  /// Filter debug app: the minimum confidence used for every classified class.
+  static double get classifierMinConf => _classClassifyMinConf.isEmpty ? 0.5 : _classClassifyMinConf.values.first;
+  static void setClassifierMinConf(double v) {
+    for (final k in _classClassifyMinConf.keys.toList()) {
+      _classClassifyMinConf[k] = v;
+    }
+  }
+
+  /// Filter debug app: is this class one that gets classified, and the crop margin used for them.
+  static bool isClassifiedClass(String className) => _classClassifyPass.containsKey(className);
+  static List<String> get classifierLabels => _classifierLabels;
+  static double get classifierMargin => _classClassifyMargin.isEmpty ? 0.12 : _classClassifyMargin.values.first;
+  static void setClassifierMargin(double v) {
+    for (final k in _classClassifyMargin.keys.toList()) {
+      _classClassifyMargin[k] = v;
+    }
+  }
+
+  /// Filter debug app: the crop the classifier is given, and its probability for every label.
+  Future<Map<String, dynamic>?> debugClassify(DetectionResult det, img.Image source) async {
+    final interp = await _ensureClassifier();
+    if (interp == null) return null;
+    final crop = _cropForClassifier(det, source);
+    final probs = _classifyCrop(crop, interp.address, _classifierInputSize);
+    if (probs == null) return null;
+    return {'crop': Uint8List.fromList(img.encodeJpg(crop, quality: 90)), 'probs': probs};
+  }
+
   /// className -> crop margin (fraction of the box size added on every side).
-  static const Map<String, double> _classClassifyMargin = {
+  static final Map<String, double> _classClassifyMargin = {
 {% set seen_cls_m = namespace(keys=[]) %}{% for task in models_manifest %}{% for cls, cfg in (task.classOcrConfig or {}).items() %}{% if cfg.classifyEnabled and cfg.classifyPassLabel and cls not in seen_cls_m.keys %}{% set seen_cls_m.keys = seen_cls_m.keys + [cls] %}
     '{{ cls }}': {{ (cfg.classifyMargin if cfg.classifyMargin is number else 0.12) | float }},
 {% endif %}{% endfor %}{% endfor %}

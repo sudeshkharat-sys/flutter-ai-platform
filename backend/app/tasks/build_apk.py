@@ -112,7 +112,7 @@ STATE_FILE_NAME = ".build_state.json"
 def _app_fingerprint(app, models):
     """Short text that changes if the user edits the app after the crash."""
     keys = ["name", "package_name", "canvas_state", "app_settings",
-            "inspection_tasks", "model_asset_ids"]
+            "inspection_tasks", "model_asset_ids", "debug_filter"]
     data = {k: str(app.get(k)) for k in keys}
     data["models"] = [str(m.get("id")) + str(m.get("tflite_path")) for m in models]
     return hashlib.md5(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()
@@ -233,7 +233,7 @@ def _force_delete_dir(path: Path, log_fn=None):
         )
 
 @celery_app.task(bind=True, name="build_apk_task")
-def build_apk_task(self, app_id: str):
+def build_apk_task(self, app_id: str, debug_filter: bool = False):
     """Generate code and build APK for the given app_id."""
     db = _get_db()
     from app.queries import ProjectQueries
@@ -242,8 +242,9 @@ def build_apk_task(self, app_id: str):
         rows = db.execute_query(ProjectQueries.GET_PROJECT_BY_ID, {"id": app_id})
         if not rows: return {"error": f"AppProject {app_id} not found"}
         app = dict(rows[0])
+        app["debug_filter"] = debug_filter
 
-        _update_status(db, app_id, status="building", step="Initializing build...", log_append="--- Starting Build Process ---\n")
+        _update_status(db, app_id, status="building", step="Initializing build...", log_append=("--- Starting Build Process (FILTER DEBUG APK: before/after screen included) ---\n" if debug_filter else "--- Starting Build Process ---\n"))
 
         # 1. Generate code
         _update_status(db, app_id, step="Generating Flutter project code...", log_append="Generating Flutter project templates...\n")
@@ -383,8 +384,14 @@ def build_apk_task(self, app_id: str):
             apk_output = project_dir / "build" / "app" / "outputs" / "apk" / "release" / "app-release.apk"
 
         if apk_output.exists():
+            if debug_filter:
+                # own file name, so the download is clearly the debug app
+                debug_apk = apk_output.with_name("app-release-filterdebug.apk")
+                shutil.copy(apk_output, debug_apk)
+                apk_output = debug_apk
             _clear_state(export_root)
-            _update_status(db, app_id, status="ready", step="Success!", apk_path=str(apk_output), log_append="\n--- Build Finished ---")
+            _update_status(db, app_id, status="ready", step="Success! (filter debug APK)" if debug_filter else "Success!",
+                           apk_path=str(apk_output), log_append="\n--- Build Finished ---" + (" (FILTER DEBUG APK)" if debug_filter else ""))
             return {"status": "ready", "apk_path": str(apk_output)}
         else:
             raise FileNotFoundError("APK built but file not found on disk.")

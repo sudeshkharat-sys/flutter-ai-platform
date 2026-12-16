@@ -96,7 +96,7 @@ export const duplicateApp = (id, data) => api.post(`/apps/${id}/duplicate`, data
 export const exportApp = (id) =>
   api.post(`/apps/${id}/export`, {}, { responseType: 'blob' });
 
-export const buildAPK = (id) => api.post(`/apps/${id}/build`);
+export const buildAPK = (id, debugFilter = false) => api.post(`/apps/${id}/build${debugFilter ? '?debug_filter=true' : ''}`);
 
 export const downloadAPK = (id) =>
   api.get(`/apps/${id}/apk`, { responseType: 'blob' });
