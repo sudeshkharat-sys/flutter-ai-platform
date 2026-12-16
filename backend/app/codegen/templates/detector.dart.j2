@@ -1358,6 +1358,11 @@ class ModelManager {
     return jpg;
   }
 
+  /// Should the region classifier look at the FILTERED picture? Keep false unless the classifier was TRAINED on
+  /// pictures made with the same light filter (e.g. a POC camera dataset). If it was trained on normal pictures,
+  /// filtered input makes it worse. Training and the app must see the same kind of picture.
+  static const bool classifierOnFiltered = false;
+
   /// Filter debug app only: detect on the ORIGINAL picture (light filter switched off for this call).
   Future<List<DetectionResult>> predictWithoutFilter(img.Image orientedImage) async {
     final saved = lightFilter;
@@ -1574,7 +1579,7 @@ class ModelManager {
     // Light filter: the region classifier also looks at the FILTERED picture (the same kind of picture the
     // dataset was made from); the OCR below keeps the original.
 {% if classifier_enabled %}
-    final img.Image classifierSource = useFlat ? (img.decodeImage(pngBytes) ?? orientedImage) : orientedImage;
+    final img.Image classifierSource = (useFlat && classifierOnFiltered) ? (img.decodeImage(pngBytes) ?? orientedImage) : orientedImage;
 {% endif %}
     final detections = await compute(_runInferencePng, {
       'pngBytes': pngBytes,
@@ -2571,7 +2576,10 @@ class ModelManager {
     final double scale = size / (crop.width < crop.height ? crop.width : crop.height);
     final int rw = (crop.width * scale).round() < size ? size : (crop.width * scale).round();
     final int rh = (crop.height * scale).round() < size ? size : (crop.height * scale).round();
-    final resized = img.copyResize(crop, width: rw, height: rh, interpolation: img.Interpolation.linear);
+    // Making the crop smaller: use the averaging resize. Plain linear skips pixels (aliasing), but the
+    // trainer's (PIL / torchvision) resize smooths while shrinking, so averaging is much closer to it.
+    final resized = img.copyResize(crop,
+        width: rw, height: rh, interpolation: scale < 1.0 ? img.Interpolation.average : img.Interpolation.linear);
     final int left = ((rw - size) / 2).floor();
     final int top = ((rh - size) / 2).floor();
 
