@@ -32,15 +32,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   void _load() {
-    final dir = Directory(widget.folderPath);
-    final list = <File>[];
-    if (dir.existsSync()) {
-      for (final item in dir.listSync()) {
-        if (item is File && item.path.toLowerCase().endsWith('.jpg')) list.add(item);
-      }
-    }
+    final list = listPictures(widget.folderPath);
     // newest first (the file name starts with the folder name and has the date and time)
-    list.sort((a, b) => b.path.compareTo(a.path));
+    list.sort((a, b) => b.path.split('/').last.compareTo(a.path.split('/').last));
     setState(() => _files = list);
   }
 
@@ -144,7 +138,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
           bytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 100));
         }
         final stamp = DateTime.fromMillisecondsSinceEpoch(base + i).toIso8601String().replaceAll(RegExp(r'[^0-9]'), '');
-        final target = File('${widget.folderPath}/${widget.folderName}_${stamp}_up.jpg');
+        await Directory(originalDirPath(widget.folderPath)).create(recursive: true);
+        final target = File('${originalDirPath(widget.folderPath)}/${widget.folderName}_${stamp}_up.jpg');
         await target.writeAsBytes(bytes);
         if (filter != 'normal') {
           final names = filter == 'all'
@@ -157,7 +152,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
           for (final name in names) {
             if (mounted) setState(() => _busyText = '$name filter ${i + 1} of ${picked.length}...');
             final fixed = await makeFilteredJpg(bytes, name);
-            await File(target.path.replaceAll(RegExp(r'\.jpg$'), '_$name.jpg')).writeAsBytes(fixed);
+            final copy = File(filterCopyPath(widget.folderPath, target.path, name));
+            await copy.parent.create(recursive: true);
+            await copy.writeAsBytes(fixed);
           }
         }
         done++;

@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'common.dart';
+import 'gallery_screen.dart';
 import 'light_filters.dart';
 
 /// Camera screen: every picture is saved straight into the chosen folder.
@@ -26,7 +28,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _flashOn = false;     // flash is OFF by default: flash is what changes black into gray
   bool _locked = false;      // exposure + focus locked, so every picture is lit the same way
   bool _blink = false;
-  String _group = 'new';     // which filter group the strip shows: 'colour' (earlier, colours kept), 'new' (the 8 new fixes) or 'newbw' (the same 8, black and white)
+  List<String> _shown = ['flat_edge', 'gray_world']; // filters shown on the strip (chosen with the + button)
+  int _max = 3;              // most filters the strip may show
   String _filter = 'normal'; // 'normal' = original only; or a name from newFilters / newBwFilters = also save a <name>_<filter>.jpg copy
   int _failsInRow = 0;       // pictures that failed one after another (burst stops after 3)
   File? _lastFile;
@@ -36,6 +39,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _count = countPhotos(widget.folderPath);
+    _loadShown();
     _startCamera();
   }
 
@@ -91,6 +95,115 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     }
   }
 
+  Future<void> _loadShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(shownFiltersKey);
+    final max = prefs.getInt(maxFiltersKey) ?? 3;
+    if (!mounted) return;
+    setState(() {
+      _max = max;
+      if (saved != null) _shown = saved.where((f) => allLightFilters.contains(f)).toList();
+    });
+  }
+
+  Future<void> _saveShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(shownFiltersKey, _shown);
+    await prefs.setInt(maxFiltersKey, _max);
+  }
+
+  /// The + button: choose which filters appear above the shutter (at most _max).
+  Future<void> _chooseFilters() async {
+    var showBw = false;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(builder: (context, setSheet) {
+        void change(VoidCallback fn) {
+          setState(fn);
+          setSheet(() {});
+          _saveShown();
+        }
+        final list = showBw ? newBwFilters : newFilters;
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.7,
+            child: Column(children: [
+              const Padding(
+                padding: EdgeInsets.all(14),
+                child: Text('Choose filters for the camera', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              ),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Text('Show on camera: max '),
+                for (final n in [2, 3, 4])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      label: Text('$n'),
+                      selected: _max == n,
+                      onSelected: (_) => change(() {
+                        _max = n;
+                        while (_shown.length > _max) {
+                          _shown.removeAt(0);
+                        }
+                        if (_filter != 'normal' && !_shown.contains(_filter)) _filter = 'normal';
+                      }),
+                    ),
+                  ),
+              ]),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                ChoiceChip(label: const Text('Colour'), selected: !showBw, onSelected: (_) => setSheet(() => showBw = false)),
+                const SizedBox(width: 8),
+                ChoiceChip(label: const Text('Black & white'), selected: showBw, onSelected: (_) => setSheet(() => showBw = true)),
+              ]),
+              Expanded(
+                child: ListView(children: [
+                  for (final f in list)
+                    CheckboxListTile(
+                      title: Text(f.replaceAll('_', ' ')),
+                      value: _shown.contains(f),
+                      onChanged: (on) => change(() {
+                        if (on == true) {
+                          _shown.add(f);
+                          while (_shown.length > _max) {
+                            _shown.removeAt(0); // the oldest choice makes room
+                          }
+                        } else {
+                          _shown.remove(f);
+                          if (_filter == f) _filter = 'normal';
+                        }
+                      }),
+                    ),
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(onPressed: () => Navigator.pop(sheetContext), child: const Text('Done')),
+                ),
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+  }
+
+  /// Gallery icon: open this folder's pictures to look at them or delete some by hand.
+  Future<void> _openGallery() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => GalleryScreen(folderName: widget.folderName, folderPath: widget.folderPath)),
+    );
+    if (!mounted) return;
+    final last = _lastFile;
+    setState(() {
+      _count = countPhotos(widget.folderPath);
+      if (last != null && !last.existsSync()) _lastFile = null;
+    });
+  }
+
   String _two(int n) => n.toString().padLeft(2, '0');
 
   String _stamp() {
@@ -127,8 +240,9 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   }
 
   Future<void> _saveInBackground(String tempPath) async {
-    final target = File('${widget.folderPath}/${widget.folderName}_${_stamp()}.jpg');
+    final target = File('${originalDirPath(widget.folderPath)}/${widget.folderName}_${_stamp()}.jpg');
     try {
+      await target.parent.create(recursive: true);
       try {
         await File(tempPath).rename(target.path);
       } catch (_) {
@@ -153,8 +267,9 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   Future<void> _saveFilterCopy(File original, String filter) async {
     try {
       final fixed = await makeFilteredJpg(await original.readAsBytes(), filter);
-      final path = original.path.replaceAll(RegExp(r'\.jpg$'), '_$filter.jpg');
-      await File(path).writeAsBytes(fixed);
+      final copy = File(filterCopyPath(widget.folderPath, original.path, filter));
+      await copy.parent.create(recursive: true);
+      await copy.writeAsBytes(fixed);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not make $filter copy: $e')));
@@ -196,8 +311,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     try {
       if (await file.exists()) await file.delete();
       for (final f in allLightFilters) {
-        final copy = File(file.path.replaceAll(RegExp(r'\.jpg$'), '_$f.jpg'));
+        final copy = File(filterCopyPath(widget.folderPath, file.path, f));
         if (await copy.exists()) await copy.delete();
+        final oldCopy = File(file.path.replaceAll(RegExp(r'\.jpg$'), '_$f.jpg')); // older layout
+        if (await oldCopy.exists()) await oldCopy.delete();
       }
     } catch (_) {}
     if (!mounted) return;
@@ -302,47 +419,40 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               color: Colors.black54,
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-              // filter strip, like a normal camera app: pick the filter just above the shutter
-              // two groups, so colour-kept fixes and black-and-white versions are never mixed up
+              // filter strip: Normal + the filters chosen with the + button
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                for (final g in const ['new', 'newbw'])
+                for (final f in ['normal', ..._shown])
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: ChoiceChip(
-                      label: Text(g == 'new' ? 'New fixes (colour)' : 'New fixes (black & white)'),
-                      selected: _group == g,
-                      selectedColor: Colors.lightBlueAccent,
-                      onSelected: (_) => setState(() {
-                        _group = g;
-                        _filter = 'normal'; // a filter of the other group is not valid here
-                      }),
+                      label: Text(f.replaceAll('_', ' ')),
+                      selected: _filter == f,
+                      selectedColor: Colors.yellowAccent,
+                      onSelected: (_) => setState(() => _filter = f),
                     ),
                   ),
+                IconButton(
+                  tooltip: 'Add or remove filters',
+                  icon: const Icon(Icons.add_circle_outline, color: Colors.white, size: 32),
+                  onPressed: _chooseFilters,
+                ),
               ]),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                  for (final f in ['normal', ...(_group == 'new' ? newFilters : newBwFilters)])
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: ChoiceChip(
-                        label: Text(f.replaceAll('_', ' ')),
-                        selected: _filter == f,
-                        selectedColor: Colors.yellowAccent,
-                        onSelected: (_) => setState(() => _filter = f),
-                      ),
-                    ),
-                ]),
-              ),
               const SizedBox(height: 8),
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 SizedBox(
-                  width: 72,
-                  child: IconButton(
-                    tooltip: 'Delete last picture',
-                    icon: Icon(Icons.undo, color: _lastFile == null ? Colors.white24 : Colors.white, size: 30),
-                    onPressed: _lastFile == null ? null : _deleteLast,
-                  ),
+                  width: 96,
+                  child: Row(children: [
+                    IconButton(
+                      tooltip: 'Open gallery of this folder',
+                      icon: const Icon(Icons.photo_library, color: Colors.white, size: 30),
+                      onPressed: _openGallery,
+                    ),
+                    IconButton(
+                      tooltip: 'Delete last picture',
+                      icon: Icon(Icons.undo, color: _lastFile == null ? Colors.white24 : Colors.white, size: 30),
+                      onPressed: _lastFile == null ? null : _deleteLast,
+                    ),
+                  ]),
                 ),
                 Column(mainAxisSize: MainAxisSize.min, children: [
                   GestureDetector(
@@ -367,7 +477,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                     style: const TextStyle(color: Colors.white70, fontSize: 11),
                   ),
                 ]),
-                const SizedBox(width: 72),
+                const SizedBox(width: 96),
               ]),
               ]),
             ),

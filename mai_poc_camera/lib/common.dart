@@ -10,6 +10,8 @@ const int maiRedValue = 0xFFDC143C;
 const String rootPath = '/storage/emulated/0/MAI_POC_Camera';
 
 const String lastFolderKey = 'last_folder';
+const String shownFiltersKey = 'shown_filters'; // filters shown on the camera screen
+const String maxFiltersKey = 'max_filters';     // how many filters the camera screen may show
 
 /// Asks for permission to write in the shared storage.
 /// Android 11 and newer: "All files access" (opens a settings page, switch it on and come back).
@@ -37,12 +39,32 @@ class FolderInfo {
   FolderInfo(this.name, this.path, this.photos);
 }
 
-int countPhotos(String folderPath) {
+/// Originals are saved in <folder>/original/, each filter copy in <folder>/<filter>/.
+/// Older pictures sit straight in <folder>/, so those are still counted and shown.
+String originalDirPath(String folderPath) => '$folderPath/original';
+
+/// Where the copy of [original] made with [filter] is saved: <folder>/<filter>/<name>_<filter>.jpg
+String filterCopyPath(String folderPath, String originalPath, String filter) {
+  final name = originalPath.split('/').last.replaceAll(RegExp(r'\.jpg$'), '');
+  return '$folderPath/$filter/${name}_$filter.jpg';
+}
+
+/// All pictures of a folder: the old ones in the folder itself plus the ones in its sub-folders.
+List<File> listPictures(String folderPath) {
   final dir = Directory(folderPath);
-  if (!dir.existsSync()) return 0;
+  final list = <File>[];
+  if (!dir.existsSync()) return list;
+  for (final item in dir.listSync(recursive: true)) {
+    if (item is File && item.path.toLowerCase().endsWith('.jpg')) list.add(item);
+  }
+  return list;
+}
+
+/// Number of ORIGINAL pictures (filter copies are not counted).
+int countPhotos(String folderPath) {
   var count = 0;
-  for (final item in dir.listSync()) {
-    if (item is File && item.path.toLowerCase().endsWith('.jpg') && !isFilterCopy(item.path)) count++;
+  for (final file in listPictures(folderPath)) {
+    if (!isFilterCopy(file.path)) count++;
   }
   return count;
 }
