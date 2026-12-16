@@ -1315,6 +1315,22 @@ class ModelManager {
     return applyNewLightFilter(s, lightFilter);
   }
 
+  // The last filtered picture, kept so the screen and the saved photo can show it without filtering twice.
+  static img.Image? _filteredSource;
+  static Uint8List? _filteredJpg;
+
+  /// The task's light filter applied to [oriented], as JPEG bytes. null when the task has no light filter.
+  /// The inspection screens show and save THIS picture (with the boxes), so what the model saw is what the
+  /// user sees, not the original photo. Filtering the same picture again returns the kept copy.
+  static Uint8List? filteredJpgFor(img.Image oriented) {
+    if (!hasLightFilter) return null;
+    if (identical(_filteredSource, oriented) && _filteredJpg != null) return _filteredJpg;
+    final jpg = Uint8List.fromList(img.encodeJpg(applyFlatFilter(oriented), quality: 92));
+    _filteredSource = oriented;
+    _filteredJpg = jpg;
+    return jpg;
+  }
+
   /// Filter debug app only: detect on the ORIGINAL picture (light filter switched off for this call).
   Future<List<DetectionResult>> predictWithoutFilter(img.Image orientedImage) async {
     final saved = lightFilter;
@@ -1526,7 +1542,7 @@ class ModelManager {
     // Light filter: only the picture given to the model is filtered; OCR below keeps the original.
     final bool useFlat = hasLightFilter;
     final pngBytes = useFlat
-        ? Uint8List.fromList(img.encodeJpg(applyFlatFilter(orientedImage), quality: 92))
+        ? filteredJpgFor(orientedImage)!
         : (orientedPngBytes ?? Uint8List.fromList(img.encodeJpg(orientedImage, quality: 92)));
     final detections = await compute(_runInferencePng, {
       'pngBytes': pngBytes,

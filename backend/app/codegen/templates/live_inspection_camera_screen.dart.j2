@@ -606,8 +606,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
         bytes = await image.readAsBytes();
         try { await File(image.path).delete(); } catch (_) {} // free the cache copy
       }
-      final decodedRaw = img.decodeImage(bytes);
-      final oriented = decodedRaw != null ? img.bakeOrientation(decodedRaw) : null;
+      final decodedOriginal = img.decodeImage(bytes);
+      final oriented = decodedOriginal != null ? img.bakeOrientation(decodedOriginal) : null;
 
       // At the timeout the last frame goes through the full image detection (as a photo would),
       // not just the last tick's confident boxes.
@@ -616,6 +616,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
           : (oriented != null
               ? await ModelManager().predictImage(oriented)
               : await ModelManager().predictBytes(bytes));
+      // Light filter: draw the boxes on, and save, the FILTERED picture (not the original).
+      final Uint8List? filteredRaw = oriented != null ? ModelManager.filteredJpgFor(oriented) : null;
+      final decodedRaw = (filteredRaw != null ? img.decodeImage(filteredRaw) : null) ?? decodedOriginal;
 
       final List<String> allModelClasses = List<String>.from(task['classes'] ?? []);
       final List<String> mandatoryClasses = List<String>.from(task['mandatoryClasses'] ?? []);
@@ -1712,6 +1715,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
           : (orientedImage != null
               ? await ModelManager().predictImage(orientedImage, orientedPngBytes: blurCheck.orientedPngBytes)
               : await ModelManager().predictBytes(bytes));
+
+      // Light filter: show and save the FILTERED picture (not the original), so what the model saw is what the user sees.
+      final Uint8List? filteredJpg = orientedImage != null ? ModelManager.filteredJpgFor(orientedImage) : null;
+      if (filteredJpg != null && mounted) setState(() => _capturedImageBytes = filteredJpg);
       setState(() => _allDetections = [
             ...allDetections,
             for (final d in allDetections) ...?d.ocrCharBoxes,
@@ -1770,7 +1777,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
         final resultBadge = overallPass ? 'OK' : 'NOT_OK';
         savedImagePath = '${imgDir.path}/${safeTask}_${resultBadge}_${dateStr}_$timeStr.jpg';
 
-        final decoded = img.decodeImage(bytes);
+        final decoded = img.decodeImage(filteredJpg ?? bytes);
         List<int> compressed;
         // Captured BEFORE any detection boxes are drawn -- see the
         // sequential capture path's identical comment above.
@@ -3499,14 +3506,17 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
         bytes = await image.readAsBytes();
         try { await File(image.path).delete(); } catch (_) {} // free the cache copy
       }
-      final decodedRaw = img.decodeImage(bytes);
-      final oriented = decodedRaw != null ? img.bakeOrientation(decodedRaw) : null;
+      final decodedOriginal = img.decodeImage(bytes);
+      final oriented = decodedOriginal != null ? img.bakeOrientation(decodedOriginal) : null;
 
       final allDetections = fromFrame
           ? tickDetections!
           : (oriented != null
               ? await ModelManager().predictImage(oriented)
               : await ModelManager().predictBytes(bytes));
+      // Light filter: draw the boxes on, and save, the FILTERED picture (not the original).
+      final Uint8List? filteredRaw = oriented != null ? ModelManager.filteredJpgFor(oriented) : null;
+      final decodedRaw = (filteredRaw != null ? img.decodeImage(filteredRaw) : null) ?? decodedOriginal;
 
       final List<String> targetClasses = List<String>.from(task['classes'] ?? []);
       final filtered = allDetections
@@ -4510,6 +4520,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
           : (orientedImage != null
               ? await ModelManager().predictImage(orientedImage, orientedPngBytes: blurCheck.orientedPngBytes)
               : await ModelManager().predictBytes(bytes));
+
+      // Light filter: show and save the FILTERED picture (not the original), so what the model saw is what the user sees.
+      final Uint8List? filteredJpg = orientedImage != null ? ModelManager.filteredJpgFor(orientedImage) : null;
+      if (filteredJpg != null && mounted) setState(() => _capturedImageBytes = filteredJpg);
       setState(() => _allDetections = [
             ...allDetections,
             for (final d in allDetections) ...?d.ocrCharBoxes,
@@ -4562,7 +4576,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
         final resultBadge = isPass ? 'OK' : 'NOT_OK';
         savedImagePath = '${imgDir.path}/${safeTask}_${resultLabel}_${resultBadge}_${dateStr}_$timeStr.jpg';
 
-        final decoded = img.decodeImage(bytes);
+        final decoded = img.decodeImage(filteredJpg ?? bytes);
         List<int> compressed;
         // Captured BEFORE any detection boxes are drawn -- see the
         // sequential capture path's identical comment above.

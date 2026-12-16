@@ -660,6 +660,10 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       final allDetections = orientedImage != null
           ? await ModelManager().predictImage(orientedImage, orientedPngBytes: blurCheck.orientedPngBytes)
           : await ModelManager().predictBytes(bytes);
+
+      // Light filter: show and save the FILTERED picture (not the original), so what the model saw is what the user sees.
+      final Uint8List? filteredJpg = orientedImage != null ? ModelManager.filteredJpgFor(orientedImage) : null;
+      if (filteredJpg != null && mounted) setState(() => _capturedImageBytes = filteredJpg);
       // Splice in each region's per-character boxes (only ever populated by
       // the CNN engine's OcrRecognizer._runOcrOnBbox) alongside the region
       // boxes themselves, so DetectionOverlay below draws individual
@@ -755,7 +759,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         // isolate doesn't redo EXIF work and boxes stay aligned with the
         // coordinates inference actually ran on.
         final annotated = await compute(_annotateAndEncode, {
-          'imageBytes': blurCheck.orientedPngBytes ?? bytes,
+          'imageBytes': filteredJpg ?? blurCheck.orientedPngBytes ?? bytes,
           'boxes': boxArgs,
           'saveNegative': !overallPass,
         });
@@ -2247,6 +2251,10 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       final allDetections = orientedImage != null
           ? await ModelManager().predictImage(orientedImage, orientedPngBytes: blurCheck.orientedPngBytes)
           : await ModelManager().predictBytes(bytes);
+
+      // Light filter: show and save the FILTERED picture (not the original), so what the model saw is what the user sees.
+      final Uint8List? filteredJpg = orientedImage != null ? ModelManager.filteredJpgFor(orientedImage) : null;
+      if (filteredJpg != null && mounted) setState(() => _capturedImageBytes = filteredJpg);
       // Splice in each region's per-character boxes (only ever populated by
       // the CNN engine's OcrRecognizer._runOcrOnBbox) alongside the region
       // boxes themselves, so DetectionOverlay below draws individual
@@ -2317,7 +2325,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         savedImagePath = '${imgDir.path}/${safeTask}_${resultLabel}_${resultBadge}_${dateStr}_$timeStr.jpg';
 
         // Decode, draw bounding boxes + labels, then compress and save
-        final decoded = img.decodeImage(bytes);
+        final decoded = img.decodeImage(filteredJpg ?? bytes);
         List<int> compressed;
         // Captured BEFORE any detection boxes are drawn -- a negative-dataset
         // image needs to be the clean, unannotated frame to be usable for

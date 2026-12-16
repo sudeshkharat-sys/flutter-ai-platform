@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +21,7 @@ class _FolderScreenState extends State<FolderScreen> {
   String _error = '';
   String _lastFolder = '';
   List<FolderInfo> _folders = [];
+  List<String> _hidden = [];   // folders removed from this list only (pictures are still on the phone)
 
   @override
   void initState() {
@@ -35,15 +38,17 @@ class _FolderScreenState extends State<FolderScreen> {
       final allowed = await askStoragePermission();
       final prefs = await SharedPreferences.getInstance();
       final last = prefs.getString(lastFolderKey) ?? '';
+      final hidden = prefs.getStringList(hiddenFoldersKey) ?? [];
       var folders = <FolderInfo>[];
       if (allowed) {
-        folders = await listFolders();
+        folders = (await listFolders()).where((f) => !hidden.contains(f.name)).toList();
       }
       if (!mounted) return;
       setState(() {
         _allowed = allowed;
         _lastFolder = last;
         _folders = folders;
+        _hidden = hidden;
         _loading = false;
       });
     } catch (e) {
@@ -57,6 +62,9 @@ class _FolderScreenState extends State<FolderScreen> {
 
   Future<void> _openCamera(String name, String path) async {
     final prefs = await SharedPreferences.getInstance();
+    if (_hidden.contains(name)) {
+      await prefs.setStringList(hiddenFoldersKey, _hidden.where((h) => h != name).toList()); // same name again: show it
+    }
     await prefs.setString(lastFolderKey, name);
     if (!mounted) return;
     await Navigator.push(
@@ -72,6 +80,58 @@ class _FolderScreenState extends State<FolderScreen> {
       MaterialPageRoute(builder: (_) => GalleryScreen(folderName: name, folderPath: path)),
     );
     _load(); // pictures may have been deleted
+  }
+
+  /// Delete button of a folder: two choices.
+  /// 1) remove it from this list only (the pictures stay on the phone), 2) delete the folder and all pictures for good.
+  Future<void> _deleteFolder(FolderInfo folder) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('Delete "${folder.name}"?'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'hide'),
+            child: const Text('Remove from this list only\n(pictures stay on the phone)'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'delete'),
+            child: Text('Delete folder AND all ${folder.photos} pictures\n(cannot be undone)',
+                style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'delete') {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Delete for good?'),
+          content: Text('The folder "${folder.name}" and every picture in it (originals and filter copies) will be deleted from the phone.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+          ],
+        ),
+      );
+      if (sure != true) return;
+      try {
+        await Directory(folder.path).delete(recursive: true);
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete: $e')));
+        return;
+      }
+    } else {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(hiddenFoldersKey, [..._hidden, folder.name]);
+    }
+    _load();
   }
 
   Future<void> _newFolder() async {
@@ -180,7 +240,12 @@ class _FolderScreenState extends State<FolderScreen> {
                           icon: Icon(Icons.visibility, color: red, size: 28),
                           onPressed: () => _openGallery(folder.name, folder.path),
                         ),
-                        const SizedBox(width: 24), // gap so the eye and camera icons are not touched by mistake
+                        IconButton(
+                          tooltip: 'Delete folder',
+                          icon: const Icon(Icons.delete_outline, color: Colors.grey, size: 28),
+                          onPressed: () => _deleteFolder(folder),
+                        ),
+                        const SizedBox(width: 12), // gap so the delete and camera icons are not touched by mistake
                         Icon(Icons.photo_camera, color: red),
                       ]),
                       onTap: () => _openCamera(folder.name, folder.path),

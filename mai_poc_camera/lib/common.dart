@@ -10,6 +10,7 @@ const int maiRedValue = 0xFFDC143C;
 const String rootPath = '/storage/emulated/0/MAI_POC_Camera';
 
 const String lastFolderKey = 'last_folder';
+const String hiddenFoldersKey = 'hidden_folders'; // folders removed from the list only (their pictures stay on the phone)
 const String shownFiltersKey = 'shown_filters'; // filters shown on the camera screen
 const String maxFiltersKey = 'max_filters';     // how many filters the camera screen may show
 
