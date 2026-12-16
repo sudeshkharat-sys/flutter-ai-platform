@@ -7,12 +7,13 @@ Small app to make a picture dataset. Red camera icon.
 3. On the folder list, the **eye icon** opens the pictures of that folder inside the app: tap = big view (swipe, bin deletes for good), long press = select many and delete.
 4. Go back (arrow) to pick another folder.
 
-Pictures are saved in `/storage/emulated/0/MAI_POC_Camera/<folder>/` on the phone, named
-`<folder>_<date>_<time>.jpg`. Copy them to the PC with a USB cable (File Transfer mode) or any file manager.
+Pictures are saved on the phone in `/storage/emulated/0/MAI_POC_Camera/<folder>/original/` (originals, named
+`<folder>_<date>_<time>.jpg`). Each filter copy goes in its own sub-folder, `<folder>/<filter>/` (for example `<folder>/flat_edge/`), so the phone gallery shows the original and every filter as separate albums. The app's own gallery shows them all together. Older pictures saved straight in `<folder>/` are still shown. Copy them to the PC with a USB cable (File Transfer mode) or any file manager.
 
 Buttons on the camera screen
 - lock icon (top): locks exposure and focus, so all pictures are lit the same way
-- filter strip (bottom, above the red button): **normal** or one of the 8 new light fixes, in two groups picked by the two buttons above the strip: **New fixes (colour)** and **New fixes (black & white)**. Fixes: `sk_clahe`, `rolling_ball`, `homomorphic`, `flash_fix`, `shadow_lift`, `light_balance`, `flat_edge`, `gray_world`. The black & white group has the same 8, named `<fix>_bw`: the fix first, then turned into a gray picture (monochrome). With a fix, each picture also saves `<name>_<fix>.jpg` (or `_<fix>_bw.jpg`). The original stays. They are hand-written Dart versions of `lighting_test/more_filters.py` (no OpenCV / scikit-image on the phone): close to the PC result, not identical (`sk_clahe` and `rolling_ball` differ most). The earlier filters (`flat`, `gamma`, `clahe`, `retinex`, gray, bw, ...) are hidden on the phone for now but still in `light_filters.dart`.
+- filter strip (bottom, above the red button): **normal** plus the 2-4 filters you chose with the **+** button (the sheet has a max of 2 / 3 / 4 and Colour / Black & white tabs; the choice is remembered). The **gallery icon** (left of the delete-last arrow) opens this folder's pictures.
+- The filters to choose from are the 8 new light fixes, in colour and in black & white. Fixes: `sk_clahe`, `rolling_ball`, `homomorphic`, `flash_fix`, `shadow_lift`, `light_balance`, `flat_edge`, `gray_world`. The black & white group has the same 8, named `<fix>_bw`: the fix first, then turned into a gray picture (monochrome). With a fix, each picture also saves `<name>_<fix>.jpg` (or `_<fix>_bw.jpg`). The original stays. They are hand-written Dart versions of `lighting_test/more_filters.py` (no OpenCV / scikit-image on the phone): close to the PC result, not identical (`sk_clahe` and `rolling_ball` differ most). The earlier filters (`flat`, `gamma`, `clahe`, `retinex`, gray, bw, ...) are hidden on the phone for now but still in `light_filters.dart`.
 - flash icon (top): flash is OFF by default (flash is what makes black look gray)
 - undo icon (bottom left): deletes the last picture you took
 
