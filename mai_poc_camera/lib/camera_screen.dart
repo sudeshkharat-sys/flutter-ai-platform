@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'common.dart';
+import 'compare_screen.dart';
 import 'gallery_screen.dart';
 import 'light_filters.dart';
 
@@ -33,6 +34,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   String _filter = 'normal'; // 'normal' = original only; or a name from newFilters / newBwFilters = also save a <name>_<filter>.jpg copy
   int _failsInRow = 0;       // pictures that failed one after another (burst stops after 3)
   File? _lastFile;
+  String _lastFilter = 'normal'; // the filter the last picture was taken with
 
   @override
   void initState() {
@@ -204,6 +206,17 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     });
   }
 
+  /// Small picture at the right of the shutter: opens the last picture, original and fixed side by side.
+  Future<void> _openCompare() async {
+    final file = _lastFile;
+    if (file == null) return;
+    final fixed = _lastFilter == 'normal' ? null : File(filterCopyPath(widget.folderPath, file.path, _lastFilter));
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => CompareScreen(original: file, fixed: fixed, filterName: _lastFilter)),
+    );
+  }
+
   String _two(int n) => n.toString().padLeft(2, '0');
 
   String _stamp() {
@@ -250,10 +263,12 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         await File(tempPath).copy(target.path);
         await File(tempPath).delete();
       }
-      if (_filter != 'normal') await _saveFilterCopy(target, _filter);
+      final usedFilter = _filter;
+      if (usedFilter != 'normal') await _saveFilterCopy(target, usedFilter);
       if (!mounted) return;
       setState(() {
         _lastFile = target;
+        _lastFilter = usedFilter;
         _count++;
       });
     } catch (e) {
@@ -420,17 +435,27 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
               // filter strip: Normal + the filters chosen with the + button
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                for (final f in ['normal', ..._shown])
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      label: Text(f.replaceAll('_', ' ')),
-                      selected: _filter == f,
-                      selectedColor: Colors.yellowAccent,
-                      onSelected: (_) => setState(() => _filter = f),
-                    ),
+              // The chips slide left/right when there are many; the + button stays pinned
+              // at the right, so filters can always be added or removed.
+              Row(children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(children: [
+                      for (final f in ['normal', ..._shown])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: ChoiceChip(
+                            label: Text(f.replaceAll('_', ' ')),
+                            selected: _filter == f,
+                            selectedColor: Colors.yellowAccent,
+                            onSelected: (_) => setState(() => _filter = f),
+                          ),
+                        ),
+                    ]),
                   ),
+                ),
                 IconButton(
                   tooltip: 'Add or remove filters',
                   icon: const Icon(Icons.add_circle_outline, color: Colors.white, size: 32),
@@ -477,7 +502,30 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                     style: const TextStyle(color: Colors.white70, fontSize: 11),
                   ),
                 ]),
-                const SizedBox(width: 96),
+                SizedBox(
+                  width: 96,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: GestureDetector(
+                      onTap: _lastFile == null ? null : _openCompare,
+                      child: Container(
+                        width: 52,
+                        height: 68,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white10,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: _lastFile == null ? Colors.white24 : Colors.white, width: 2),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: _lastFile == null
+                            ? const Icon(Icons.image_outlined, color: Colors.white24)
+                            : Image.file(_lastFile!, fit: BoxFit.cover, cacheWidth: 200,
+                                errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54)),
+                      ),
+                    ),
+                  ),
+                ),
               ]),
               ]),
             ),
