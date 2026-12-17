@@ -2774,14 +2774,33 @@ def _mail_logo_bytes() -> bytes:
         return original
 
 
-def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
-    """Plain-text and HTML mail body: ONE table, same layout as the Excel Summary
-    tab. Columns: All, Shift A, Shift B, Shift C, each with Total / OK / NOT OK.
-    Two rows per app (Results, VINs), plus an ALL APPS total at the end."""
-    apps = list(per_app)
-    if len(per_app) > 1:
-        apps.append(_all_apps_stats(per_app))
+# The mail groups the apps into lines, the same way the viewer's tabs do: a name that STARTS
+# with "STCF" or "New TCF" goes to that line (spaces, "_" and "-" count the same, capital
+# letters do not matter); every other app goes to "Other apps", so nothing is left out.
+MAIL_LINES = [
+    ("stcf", "STCF line", "#C8102E"),
+    ("new", "New TCF line", "#1B5FA8"),
+    ("other", "Other apps", "#6B7280"),
+]
 
+
+def _mail_line_of(name: str) -> str:
+    text = re.sub(r"[ _-]+", " ", str(name or "").lower()).strip()
+    if text.startswith("new tcf"):
+        return "new"
+    if text.startswith("stcf"):
+        return "stcf"
+    return "other"
+
+
+def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
+    """Plain-text and HTML mail body.
+    - A small overview on top (all apps together).
+    - Then one table PER LINE (STCF line, New TCF line, Other apps), each with its own
+      heading, and a line total row when the line has more than one app.
+    - Each table has the same columns as the Excel Summary tab: All, Shift A, Shift B,
+      Shift C, each with Total / OK / NOT OK / %, and two rows per app (Results, VINs).
+    Only plain tables and inline styles are used, so it looks the same in Outlook."""
     def nums(c):
         return [c["total"], c["ok"], c["notok"], _pct_text(c)]
 
@@ -2791,49 +2810,100 @@ def _render_day_mail(day: str, per_app: list[dict]) -> tuple[str, str]:
             values += nums(by_shift.get(sh, _blank_count()))
         return values
 
-    plain = ["Dear Team,", "",
-             f"Please find the Digital Eye Inspection Report for {day} below. The detailed Excel is attached.", "",
-             "App".ljust(24) + "Measure".ljust(9)
-             + "".join(g.ljust(28) for g in ("All", "Shift A", "Shift B", "Shift C")),
-             " " * 33 + "".join(h.ljust(7) for _ in range(4) for h in ("Total", "OK", "NOT OK", "%"))]
-    cell = 'style="border:1px solid #ccc;padding:4px 10px;text-align:center;"'
-    left = 'style="border:1px solid #ccc;padding:4px 10px;text-align:left;font-weight:bold;"'
-    head = 'style="border:1px solid #ccc;padding:4px 10px;background:#C8102E;color:#fff;text-align:center;"'
-    sub = 'style="border:1px solid #ccc;padding:4px 10px;background:#eee;font-weight:bold;text-align:center;"'
-    nok_head = 'style="border:1px solid #ccc;padding:4px 10px;background:#F8D7DA;font-weight:bold;text-align:center;"'
-    nok_cell = 'style="border:1px solid #ccc;padding:4px 10px;text-align:center;background:#F8D7DA;"'
-    zero_cell = 'style="border:1px solid #ccc;padding:4px 10px;text-align:center;background:#99FF99;"'   # NOT OK = 0 -> green
-    # dark line on the left of each group (All / Shift A / B / C), so the groups are easy to tell apart
-    bar = "border-left:3px solid #333;"
+    cell = 'style="border:1px solid #ccc;padding:4px 8px;min-width:46px;text-align:center;"'
+    left = 'style="border:1px solid #ccc;padding:4px 8px;min-width:170px;text-align:left;font-weight:bold;"'
+    head = 'style="border:1px solid #ccc;padding:4px 8px;background:#C8102E;color:#fff;text-align:center;"'
+    sub = 'style="border:1px solid #ccc;padding:4px 8px;background:#eee;font-weight:bold;text-align:center;"'
+    nok_head = 'style="border:1px solid #ccc;padding:4px 8px;background:#F8D7DA;font-weight:bold;text-align:center;"'
+    nok_cell = 'style="border:1px solid #ccc;padding:4px 8px;min-width:46px;text-align:center;background:#F8D7DA;"'
+    zero_cell = 'style="border:1px solid #ccc;padding:4px 8px;min-width:46px;text-align:center;background:#99FF99;"'   # NOT OK = 0 -> green
+    total_cell = 'style="border:1px solid #ccc;padding:4px 8px;min-width:46px;text-align:center;background:#f2f2f2;font-weight:bold;"'
+    total_left = 'style="border:1px solid #ccc;padding:4px 8px;min-width:170px;text-align:left;background:#f2f2f2;font-weight:bold;"'
+    bar = "border-left:3px solid #333;"      # dark line on the left of each group (All / Shift A / B / C)
     def with_bar(style):
-        # added at the END so it wins over the grey 'border:1px solid #ccc' before it
-        return style[:-1] + bar + '"'
+        return style[:-1] + bar + '"'        # added at the END so it wins over the grey border before it
     def cell_for_nok(value):
         return zero_cell if value == 0 else nok_cell     # 0 NOT OK = green, anything else = red
+    head_app = head[:-1] + 'min-width:170px;"'      # same width in every table, so they line up
     head_g, sub_g, nok_head_g = with_bar(head), with_bar(sub), with_bar(nok_head)
-    cell_g, nok_cell_g = with_bar(cell), with_bar(nok_cell)
+    cell_g, nok_cell_g, total_cell_g = with_bar(cell), with_bar(nok_cell), with_bar(total_cell)
 
+    plain = ["Dear Team,", "",
+             f"Please find the Digital Eye Inspection Report for {day} below. The detailed Excel is attached.", ""]
     html = ["<p>Dear Team,</p>",
-            f"<p>Please find the <b>Digital Eye Inspection Report</b> for <b>{day}</b> below. The detailed Excel is attached.</p>",
-            '<table style="border-collapse:collapse;font-family:Arial;font-size:13px;">',
-            f'<tr><th {head} rowspan="2">App</th><th {head} rowspan="2">Measure</th>'
-            + "".join(f'<th {head_g} colspan="4">{g}</th>' for g in ("All", "Shift A", "Shift B", "Shift C"))
-            + "</tr><tr>" + f"<th {sub_g}>Total</th><th {sub}>OK</th><th {nok_head}>NOT OK</th><th {sub}>%</th>" * 4 + "</tr>"]
-    for st in apps:
-        for i, (measure, total, by_shift) in enumerate((("Results", st["results"], st["resultsByShift"]),
-                                                        ("VINs", st["vins"], st["vinsByShift"]))):
-            values = row_values(total, by_shift)
-            name = st["app"] if i == 0 else ""
-            html.append(f'<tr><td {left}>{name}</td><td {cell}>{measure}</td>'
-                        + "".join(f"<td {(cell_for_nok(v) if k % 4 == 2 else cell_g if k % 4 == 0 else cell)}>{v}</td>"
-                                  for k, v in enumerate(values)) + "</tr>")
-            plain.append(name.ljust(24) + measure.ljust(9) + "".join(str(v).ljust(7) for v in values))
-    html.append("</table>")
+            f"<p>Please find the <b>Digital Eye Inspection Report</b> for <b>{day}</b> below. The detailed Excel is attached.</p>"]
+
+    # ── overview (all apps together) ──
+    everything = _all_apps_stats(per_app)
+    res = everything["results"]
+    tiles = (("Results", str(res["total"]), "#222"), ("OK", str(res["ok"]), "#1F7A3E"),
+             ("NOT OK", str(res["notok"]), "#C8102E" if res["notok"] else "#1F7A3E"),
+             ("OK %", _pct_text(res), "#222"))
+    html.append('<table style="border-collapse:separate;border-spacing:8px 0;margin:0 0 6px -8px;font-family:Arial;"><tr>'
+                + "".join(f'<td style="border:1px solid #ddd;border-top:3px solid {color};padding:8px 18px;'
+                          f'text-align:center;background:#fafafa;min-width:70px;">'
+                          f'<div style="font-size:20px;font-weight:bold;color:{color};">{value}</div>'
+                          f'<div style="font-size:11px;color:#666;">{label}</div></td>'
+                          for label, value, color in tiles)
+                + "</tr></table>")
+    plain.append("Overview (all apps): " + ", ".join(f"{label} {value}" for label, value, _c in tiles))
+    plain.append("")
+
+    def table(apps, total_label):
+        """The table for one group of apps. Returns (html parts, plain lines)."""
+        rows = list(apps)
+        line_total = None
+        if total_label and len(apps) > 1:
+            line_total = _all_apps_stats(apps)
+            line_total["app"] = total_label
+            rows.append(line_total)
+        out = ['<table style="border-collapse:collapse;font-family:Arial;font-size:12px;">',
+               f'<tr><th {head_app} rowspan="2">App</th><th {head} rowspan="2">Measure</th>'
+               + "".join(f'<th {head_g} colspan="4">{g}</th>' for g in ("All", "Shift A", "Shift B", "Shift C"))
+               + "</tr><tr>" + f"<th {sub_g}>Total</th><th {sub}>OK</th><th {nok_head}>NOT OK</th><th {sub}>%</th>" * 4 + "</tr>"]
+        text = ["App".ljust(24) + "Measure".ljust(9) + "".join(g.ljust(28) for g in ("All", "Shift A", "Shift B", "Shift C")),
+                " " * 33 + "".join(h.ljust(7) for _ in range(4) for h in ("Total", "OK", "NOT OK", "%"))]
+        for st in rows:
+            is_total = st is line_total
+            for i, (measure, total, by_shift) in enumerate((("Results", st["results"], st["resultsByShift"]),
+                                                            ("VINs", st["vins"], st["vinsByShift"]))):
+                values = row_values(total, by_shift)
+                name = st["app"] if i == 0 else ""
+                name_style = total_left if is_total else left
+                plain_cell = total_cell if is_total else cell
+                bar_cell = total_cell_g if is_total else cell_g
+                out.append(f'<tr><td {name_style}>{name}</td><td {plain_cell}>{measure}</td>'
+                           + "".join(f"<td {(cell_for_nok(v) if k % 4 == 2 else bar_cell if k % 4 == 0 else plain_cell)}>{v}</td>"
+                                     for k, v in enumerate(values)) + "</tr>")
+                text.append(name.ljust(24) + measure.ljust(9) + "".join(str(v).ljust(7) for v in values))
+        out.append("</table>")
+        return out, text
+
+    # ── one section per line ──
+    groups = [(title, color, [st for st in per_app if _mail_line_of(st["app"]) == key])
+              for key, title, color in MAIL_LINES]
+    groups = [g for g in groups if g[2]]
+    only_other = len(groups) == 1 and groups[0][0] == "Other apps"
+    for title, color, apps in groups:
+        if only_other:
+            # no STCF / New TCF app at all: one plain table, like before
+            parts, text = table(apps, "ALL APPS")
+        else:
+            parts, text = table(apps, f"{title} total")
+            count = f"{len(apps)} app{'' if len(apps) == 1 else 's'}"
+            html.append('<table style="border-collapse:collapse;margin:18px 0 6px 0;font-family:Arial;"><tr>'
+                        f'<td style="border-left:6px solid {color};background:#f4f4f6;padding:6px 14px;font-size:14px;'
+                        f'font-weight:bold;color:#222;">{title} <span style="font-weight:normal;font-size:12px;color:#666;">'
+                        f'&nbsp;{count}</span></td></tr></table>')
+            plain += [title.upper() + f" ({count})", "-" * 40]
+        html += parts
+        plain += text + [""]
+
     note = ("The attached Excel starts with a Summary tab (this table with pie charts), then one tab per app "
             "with the NOT OK VINs of that day and all their tasks. Shift C is counted with the day before it.")
-    plain += ["", note, "", "Regards,", "Digital Eye Inspection", "Automated Quality Inspection | Mahindra",
+    plain += [note, "", "Regards,", "Digital Eye Inspection", "Automated Quality Inspection | Mahindra",
               "This is an automatic mail. Please do not reply."]
-    html += [f"<p>{note}</p>", "<p>Regards,</p>", MAIL_SIGNATURE_HTML]
+    html += [f'<p style="margin-top:18px;">{note}</p>', "<p>Regards,</p>", MAIL_SIGNATURE_HTML]
     return "\n".join(plain), "".join(html)
 
 
