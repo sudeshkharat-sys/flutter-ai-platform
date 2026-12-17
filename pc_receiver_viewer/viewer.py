@@ -1569,7 +1569,22 @@ VIEWER_HTML = """<!doctype html>
   /* A quick highlight fade on every refresh (auto or manual) so an update
      is visibly noticeable instead of numbers silently changing underneath
      you -- restarted each time by toggling this class off and back on. */
-  .apps-grid.flash-update { animation: appsFlash 0.9s ease-out; }
+  .apps-grid.flash-update, #appsList.flash-update { animation: appsFlash 0.9s ease-out; }
+  /* Line tabs (All apps / STCF line / New TCF line) and the section headers on "All apps" */
+  .line-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  .line-tab { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px;
+              border: 1px solid var(--border); background: #fff; color: var(--text);
+              font-size: 13px; font-weight: 600; cursor: pointer; }
+  .line-tab:hover { background: #fafafc; }
+  .line-tab.active { background: var(--crimson); border-color: var(--crimson); color: #fff; }
+  .line-tab .line-count { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px;
+                          background: #eef0f4; color: #3d4452; }
+  .line-tab.active .line-count { background: rgba(255,255,255,0.25); color: #fff; }
+  .line-section { margin-bottom: 22px; }
+  .line-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px;
+               background: var(--card); border: 1px solid var(--border); border-left: 6px solid var(--muted);
+               border-radius: 10px; }
+  .line-head h3 { margin: 0; font-size: 15px; }
   @keyframes appsFlash {
     0% { background: rgba(220,20,60,0.08); border-radius: 12px; }
     100% { background: transparent; }
@@ -1658,7 +1673,8 @@ VIEWER_HTML = """<!doctype html>
       <button class="secondary" onclick="loadApps()">Refresh</button>
     </div>
     <p class="muted" id="offlineNote" style="margin:-6px 0 14px; display:none;">Offline: WiFi dropped, phone's off, or the app isn't open — nothing wrong on the receiving PC.</p>
-    <div id="appsList" class="apps-grid"><div class="empty">Loading...</div></div>
+    <div id="lineTabs" class="line-tabs"></div>
+    <div id="appsList"><div class="empty">Loading...</div></div>
   </div>
 
   <div id="dataView" style="display:none;">
@@ -1838,7 +1854,8 @@ function renderApps() {
 
   offlineNote.style.display = withStatus.some(s => !s.online) ? 'block' : 'none';
 
-  el.innerHTML = withStatus.map(({ app: a, online, statusSub }) => {
+  // Same card as before; only the grouping below is new.
+  const cardHtml = ({ app: a, online, statusSub }) => {
     const statusText = online ? 'Online' : 'Offline';
     return `
     <div class="app-card">
@@ -1857,6 +1874,64 @@ function renderApps() {
       <button class="primary" onclick="openAppDataViewer('${a.appNameSafe.replace(/'/g, "\\'")}', '${a.appName.replace(/'/g, "\\'")}', '${(a.displayName || a.appName).replace(/'/g, "\\'")}')">View Data</button>
     </div>
   `;
+  };
+
+  renderLineTabs(withStatus);
+  const tab = getLineTab();
+  if (tab !== 'all') {
+    const list = withStatus.filter(x => lineOfApp(x.app) === tab);
+    el.innerHTML = list.length
+      ? `<div class="apps-grid">${list.map(cardHtml).join('')}</div>`
+      : '<div class="empty">No apps in this line yet.</div>';
+    return;
+  }
+  // "All apps": one section per line, same cards inside each
+  el.innerHTML = APP_LINES.map(l => {
+    const list = withStatus.filter(x => lineOfApp(x.app) === l.id);
+    if (!list.length) return '';
+    const onlineCount = list.filter(x => x.online).length;
+    return `<div class="line-section">
+      <div class="line-head" style="border-left-color:${l.color}"><h3>${l.title}</h3>
+        <span class="muted">${list.length} app${list.length === 1 ? '' : 's'}, ${onlineCount} online</span></div>
+      <div class="apps-grid">${list.map(cardHtml).join('')}</div></div>`;
+  }).join('');
+}
+
+// ── Lines: an app whose name STARTS with "STCF" or "New TCF" goes to that line; any other
+// name goes to "Other apps" so nothing is hidden. Spaces, "_" and "-" count the same and
+// capital letters do not matter ("New_TCF_Door", "new-tcf door" and "New TCF Door" are the same).
+const APP_LINES = [
+  { id: 'stcf', title: 'STCF line', color: '#DC143C' },
+  { id: 'new', title: 'New TCF line', color: '#1b5fa8' },
+  { id: 'other', title: 'Other apps', color: '#6b7280' },
+];
+function normalizeLineName(name) {
+  return String(name || '').toLowerCase().replace(/[ _-]+/g, ' ').trim();
+}
+function lineOfApp(a) {
+  // the name shown in the viewer first, then the real app name
+  for (const n of [a.displayName, a.appName]) {
+    const t = normalizeLineName(n);
+    if (t.startsWith('new tcf')) return 'new';
+    if (t.startsWith('stcf')) return 'stcf';
+  }
+  return 'other';
+}
+function getLineTab() {
+  let t = 'all';
+  try { t = localStorage.getItem('viewerLineTab') || 'all'; } catch (e) {}
+  return (t === 'all' || APP_LINES.some(l => l.id === t)) ? t : 'all';
+}
+function setLineTab(t) {
+  try { localStorage.setItem('viewerLineTab', t); } catch (e) {}
+  renderApps();
+}
+function renderLineTabs(withStatus) {
+  const tabs = [{ id: 'all', title: 'All apps' }, ...APP_LINES.filter(l => l.id !== 'other' || withStatus.some(x => lineOfApp(x.app) === 'other'))];
+  const cur = getLineTab();
+  document.getElementById('lineTabs').innerHTML = tabs.map(t => {
+    const n = t.id === 'all' ? withStatus.length : withStatus.filter(x => lineOfApp(x.app) === t.id).length;
+    return `<button class="line-tab${cur === t.id ? ' active' : ''}" onclick="setLineTab('${t.id}')">${t.title}<span class="line-count">${n}</span></button>`;
   }).join('');
 }
 
