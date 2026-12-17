@@ -585,6 +585,22 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         # value_meta.json (optional upload) tells the app which grayscale the model was trained with
         ctx["ocr_word_meta"] = _word_paths.get("meta") if (_word_asset is not None and get_attr(_word_asset, "meta_path")) else None
 
+        # Word-box mode (cap -> word): when a class-agnostic box-only detector
+        # (model_kind "detector_char_only", e.g. class "word") is also attached,
+        # the app finds the word box inside the class box and reads only that
+        # crop -- the way ai-vision trained it ("Train on the word box").
+        # Without it the reader keeps cropping the whole class box, as before.
+        if not ctx.get("ocr_charonly_tflite"):
+            _charonly_w = next(
+                (ma for ma in models_list if get_attr(ma, "model_kind", "detector") == "detector_char_only"), None
+            )
+            if _charonly_w is not None:
+                _cow_paths = model_id_to_paths.get(get_attr(_charonly_w, "id"), {})
+                ctx["ocr_charonly_tflite"] = _cow_paths.get("tflite")
+                ctx["ocr_charonly_labels"] = _cow_paths.get("labels")
+                ctx["ocr_charonly_input_size"] = get_attr(_charonly_w, "input_size", 640)
+                ctx["ocr_use_charonly_detector"] = bool(ctx.get("ocr_charonly_tflite"))
+
     # Same "second opinion via ML Kit on a CRNN mismatch" toggle the
     # standalone OCR app type already has (ocr_ctx above) -- reused here for
     # per-class OCR in multiclass/combined apps, which never had a way to
