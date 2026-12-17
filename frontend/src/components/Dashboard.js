@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Trash2, ClipboardList, Copy, Pencil, Download, Upload } from 'lucide-react';
 import { getApps, deleteApp, exportApp, duplicateApp, updateApp, downloadBundle, uploadBundle } from '../api';
 import ConfirmModal from './ConfirmModal';
+import LeftoverData from './LeftoverData';
 import '../styles/Dashboard.css';
 
 function Skeleton({ w = '100%', h = 16 }) {
@@ -233,6 +234,9 @@ export default function Dashboard() {
           ))}
         </div>
       )}
+
+      {/* Folders of apps / models already deleted here, still using the disk */}
+      <LeftoverData />
 
       <ConfirmModal
         isOpen={!!confirmConfig}

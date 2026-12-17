@@ -91,6 +91,10 @@ export const updateApp = (id, data) => {
   return api.patch(`/apps/${id}`, data);
 };
 export const deleteApp  = (id)       => api.delete(`/apps/${id}`);
+
+// Folders on the disk left behind by apps / models already deleted from the dashboard.
+export const getLeftovers    = ()      => api.get('/storage/leftovers');
+export const deleteLeftovers = (items) => api.post('/storage/leftovers/delete', { items });
 export const duplicateApp = (id, data) => api.post(`/apps/${id}/duplicate`, data || {});
 
 export const exportApp = (id) =>

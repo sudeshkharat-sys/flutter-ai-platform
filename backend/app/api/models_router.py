@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -409,4 +410,7 @@ def delete_model(model_asset_id: str, db: StateDBConnector = Depends(get_db_conn
     deleted = db.execute_update(ModelAssetQueries.DELETE_MODEL, {"id": model_asset_id})
     if deleted == 0:
         raise HTTPException(status_code=404, detail="Model asset not found")
+    # also remove the model's files (.pt / .tflite), so they do not fill the disk
+    if re.match(r"^[A-Za-z0-9_-]{1,64}$", model_asset_id):
+        shutil.rmtree(settings.models_dir / model_asset_id, ignore_errors=True)
     return {"deleted": True}

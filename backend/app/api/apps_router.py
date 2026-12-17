@@ -1,10 +1,13 @@
 import re
 import uuid
 import json
+import shutil
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
 from app.connectors.state_db import StateDBConnector
+from app.config import settings
 from app.queries import ProjectQueries
 from app.schemas.base import AppProjectCreate, AppProjectUpdate, AppProjectResponse, AppProjectDuplicate
 
@@ -210,6 +213,9 @@ def delete_app(app_id: str, db: StateDBConnector = Depends(get_db_connector)):
     deleted = db.execute_update(ProjectQueries.DELETE_PROJECT, {"id": app_id})
     if deleted == 0:
         raise HTTPException(status_code=404, detail="App project not found")
+    # also remove the app's generated project / APK folder, so it does not fill the disk
+    if re.match(r"^[A-Za-z0-9_-]{1,64}$", app_id):
+        shutil.rmtree(Path(settings.exports_dir) / app_id, ignore_errors=True)
     return {"deleted": True}
 
 @router.post("/{app_id}/submit")
