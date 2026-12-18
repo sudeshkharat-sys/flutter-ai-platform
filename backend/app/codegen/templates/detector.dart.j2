@@ -365,11 +365,14 @@ class ModelManager {
   // true = the model was trained with "Level the word" (value_meta.json level_word): the word is
   // turned level before reading, the same way as in training.
   bool _wordLevel = false;
+  // true = the model was trained on word boxes (value_meta.json word_box_crops): it must only be
+  // given the word box, never the whole cap.
+  bool _wordBoxModel = false;
   String? wordLoadError;
   bool get isWordModelLoaded => _wordModelLoaded;
   /// One-line summary for the debug log: the words it can read and the grayscale it expects.
   String get wordInfo =>
-      '${_wordLabels.join(" / ")}; ${_wordColorAware ? "colour-boosted" : "plain"} grayscale${_wordLevel ? "; word levelled" : ""}';
+      '${_wordLabels.join(" / ")}; ${_wordColorAware ? "colour-boosted" : "plain"} grayscale${_wordLevel ? "; word levelled" : ""}${_wordBoxModel ? "; word-box model" : ""}';
 
   Future<void> loadWordModel(String modelPath, String labelsPath, {String? metaPath}) async {
     if (_wordModelLoaded) return;
@@ -380,6 +383,7 @@ class ModelManager {
           final meta = jsonDecode(await rootBundle.loadString(metaPath)) as Map<String, dynamic>;
           _wordColorAware = meta['plain_gray'] != true;
           _wordLevel = meta['level_word'] == true;
+          _wordBoxModel = meta['word_box_crops'] == true;
         } catch (e) {
           debugPrint('[OCR][WORD] no usable meta ($e) -- assuming a colour-boosted (older) model');
         }
@@ -1091,6 +1095,14 @@ class ModelManager {
         }
       }
 {% endif %}
+      // Trained on word boxes but no word box was used (box-only detector not attached to the app,
+      // or not loaded): reading the whole cap would be a confident wrong answer. Do not read.
+      if (_wordBoxModel && cropKind == 'cap') {
+        debugPrint('[OCR][WORD] model needs a word box but the box-only detector is not available -- not read');
+        return det.copyWith(
+            ocrText: '', isOcrMatch: false,
+            ocrCrnnText: 'WORD-BOX DETECTOR NOT AVAILABLE -- attach the box-only detector (kind detector_char_only) to this app and rebuild');
+      }
       final word = await _readWord(_wordInterpreter!, _wordLabels, wordCrop, _wordColorAware);
       if (word == null) {
         return det.copyWith(ocrCrnnText: 'WORD READ FAILED (shape mismatch or error -- see device log [OCR][WORD])');
