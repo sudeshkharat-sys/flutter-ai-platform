@@ -494,27 +494,57 @@ class ModelManager {
       return null;
     }
 
-    final input = normalized.reshape([1, normalizer.imgH, normalizer.imgW, 1]);
-    final output = [List.filled(outputShape[1], 0.0)];
-    interpreter.run(input, output);
-
+    // Rotate and vote: the word may sit sideways or upside down in the photo, so the crop is read
+    // at 0, 90, 180 and 270 degrees and the answers are combined. The turns that fit the crop's
+    // shape (wide crop = 0 / 180, tall crop = 90 / 270) count fully, the other two only a quarter,
+    // because the model has never seen a word turned that way.
+    final bool tall = crop.height > crop.width;
+    final nLabels = outputShape[1];
+    final summed = List<double>.filled(nLabels, 0.0);
+    var weightSum = 0.0;
+    final votes = <String>[];
+    var bestRotProb = -1.0;
+    Float32List? bestRotInput;
+    for (final turn in const [0, 90, 180, 270]) {
+      final turned = turn == 0 ? crop : img.copyRotate(crop, angle: turn);
+      final inp = turn == 0 ? normalized : normalizer.normalizeForWord(turned, colorAware: colorAware);
+      final out = [List.filled(nLabels, 0.0)];
+      interpreter.run(inp.reshape([1, normalizer.imgH, normalizer.imgW, 1]), out);
+      final fits = tall ? (turn == 90 || turn == 270) : (turn == 0 || turn == 180);
+      final weight = fits ? 1.0 : 0.25;
+      var top = 0;
+      for (var i = 1; i < nLabels; i++) {
+        if (out[0][i] > out[0][top]) top = i;
+      }
+      votes.add('$turn:${labels[top]} ${(out[0][top] * 100).round()}%${fits ? "" : "(x)"}');
+      for (var i = 0; i < nLabels; i++) {
+        summed[i] += out[0][i] * weight;
+      }
+      weightSum += weight;
+      if (fits && out[0][top] > bestRotProb) {
+        bestRotProb = out[0][top];
+        bestRotInput = inp;
+      }
+    }
+    final probs = [for (final v in summed) v / weightSum];
     var best = 0;
-    for (var i = 1; i < output[0].length; i++) {
-      if (output[0][i] > output[0][best]) best = i;
+    for (var i = 1; i < probs.length; i++) {
+      if (probs[i] > probs[best]) best = i;
     }
     // Runner-up too, so the screen / debug log can show how sure the model was
     // (e.g. "DIESEL 51% vs PETROL 49%" means it is basically guessing).
     var second = -1;
-    for (var i = 0; i < output[0].length; i++) {
+    for (var i = 0; i < probs.length; i++) {
       if (i == best) continue;
-      if (second == -1 || output[0][i] > output[0][second]) second = i;
+      if (second == -1 || probs[i] > probs[second]) second = i;
     }
-    // The exact 32x256 picture the model was given, as a PNG, so it can be saved
-    // and compared with ai-vision's "what the model saw" image.
+    // The exact 32x256 picture the model was given (the best-fitting turn), as a PNG, so it can be
+    // saved and compared with ai-vision's "what the model saw" image.
+    final shown = bestRotInput ?? normalized;
     final dbg = img.Image(width: normalizer.imgW, height: normalizer.imgH);
     for (var y = 0; y < normalizer.imgH; y++) {
       for (var x = 0; x < normalizer.imgW; x++) {
-        final v = (normalized[y * normalizer.imgW + x] * 255).round().clamp(0, 255);
+        final v = (shown[y * normalizer.imgW + x] * 255).round().clamp(0, 255);
         final px = dbg.getPixel(x, y);
         px
           ..r = v
@@ -525,9 +555,10 @@ class ModelManager {
     return {
       'inputPng': Uint8List.fromList(img.encodePng(dbg)),
       'label': labels[best],
-      'confidence': output[0][best],
+      'confidence': probs[best],
       'second': second >= 0 ? labels[second] : '',
-      'secondConfidence': second >= 0 ? output[0][second] : 0.0,
+      'secondConfidence': second >= 0 ? probs[second] : 0.0,
+      'votes': votes.join(' '),
     };
   }
 
@@ -1146,6 +1177,7 @@ class ModelManager {
       final String wordDetail = '$wordText ${((word['confidence'] as double) * 100).round()}%'
           ' vs ${word['second']} ${((word['secondConfidence'] as double) * 100).round()}%'
           ' [$cropKind crop ${wordCrop.width}x${wordCrop.height}, ${_wordColorAware ? "colour" : "plain"} gray]'
+          ' turns: ${word['votes']}'
           '${levelFailed ? " NOT levelled: $levelNote" : ""}';
       if (target.isEmpty) {
         return det.copyWith(ocrText: wordText, ocrCrnnText: wordDetail);
