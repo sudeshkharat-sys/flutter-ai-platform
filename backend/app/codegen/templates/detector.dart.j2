@@ -362,11 +362,14 @@ class ModelManager {
   // Read from the model's value_meta.json when it was uploaded; with no meta file
   // we assume an older model (true).
   bool _wordColorAware = true;
+  // true = the model was trained with "Level the word" (value_meta.json level_word): the word is
+  // turned level before reading, the same way as in training.
+  bool _wordLevel = false;
   String? wordLoadError;
   bool get isWordModelLoaded => _wordModelLoaded;
   /// One-line summary for the debug log: the words it can read and the grayscale it expects.
   String get wordInfo =>
-      '${_wordLabels.join(" / ")}; ${_wordColorAware ? "colour-boosted" : "plain"} grayscale';
+      '${_wordLabels.join(" / ")}; ${_wordColorAware ? "colour-boosted" : "plain"} grayscale${_wordLevel ? "; word levelled" : ""}';
 
   Future<void> loadWordModel(String modelPath, String labelsPath, {String? metaPath}) async {
     if (_wordModelLoaded) return;
@@ -376,6 +379,7 @@ class ModelManager {
         try {
           final meta = jsonDecode(await rootBundle.loadString(metaPath)) as Map<String, dynamic>;
           _wordColorAware = meta['plain_gray'] != true;
+          _wordLevel = meta['level_word'] == true;
         } catch (e) {
           debugPrint('[OCR][WORD] no usable meta ($e) -- assuming a colour-boosted (older) model');
         }
@@ -1070,6 +1074,21 @@ class ModelManager {
         final int wh = (bh + 2 * my).clamp(1, source.height - wy);
         wordCrop = img.copyCrop(source, x: wx, y: wy, width: ww, height: wh);
         cropKind = 'word box';
+        // Model trained with "Level the word": turn the word level first. The tilt is
+        // estimated from the crop (training used the polygon's angle); the box is the
+        // detector's own word box, without margin. If it cannot be levelled, the plain
+        // crop above is read.
+        if (_wordLevel) {
+          final lx1 = bx.clamp(0, source.width - 2), ly1 = by.clamp(0, source.height - 2);
+          final lx2 = (bx + bw).clamp(lx1 + 1, source.width), ly2 = (by + bh).clamp(ly1 + 1, source.height);
+          final plainWord = img.copyCrop(source, x: lx1, y: ly1, width: lx2 - lx1, height: ly2 - ly1);
+          final tilt = LineNormalizer.estimateWordTilt(plainWord);
+          final leveled = LineNormalizer.levelWordCrop(source, lx1, ly1, lx2, ly2, tilt);
+          if (leveled != null) {
+            wordCrop = leveled;
+            cropKind = 'word box levelled ${tilt!.toStringAsFixed(0)}deg';
+          }
+        }
       }
 {% endif %}
       final word = await _readWord(_wordInterpreter!, _wordLabels, wordCrop, _wordColorAware);

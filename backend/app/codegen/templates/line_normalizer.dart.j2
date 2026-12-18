@@ -236,6 +236,97 @@ class LineNormalizer {
     return out;
   }
 
+  /// Tilt of the text in a word crop, in degrees (0 = level, positive = clockwise on the
+  /// screen), or null when there is too little text or it has no direction. Port of
+  /// ai-vision's `_estimate_word_tilt`: the text pixels are the smaller part after Otsu,
+  /// and the angle of their main direction is taken.
+  static double? estimateWordTilt(img.Image source) {
+    final gray = img.grayscale(source);
+    final t = _otsuThreshold(gray);
+    var bright = 0;
+    for (final p in gray) {
+      if (p.r.toInt() > t) bright++;
+    }
+    final textIsBright = bright <= (gray.width * gray.height) / 2;   // text = the smaller part
+    bool isText(img.Pixel p) => (p.r.toInt() > t) == textIsBright;
+
+    var m00 = 0.0, sumX = 0.0, sumY = 0.0;
+    for (final p in gray) {
+      if (isText(p)) {
+        m00 += 1;
+        sumX += p.x;
+        sumY += p.y;
+      }
+    }
+    if (m00 < 30) return null;
+    final cx = sumX / m00, cy = sumY / m00;
+    var mu20 = 0.0, mu02 = 0.0, mu11 = 0.0;
+    for (final p in gray) {
+      if (isText(p)) {
+        final dx = p.x - cx, dy = p.y - cy;
+        mu20 += dx * dx;
+        mu02 += dy * dy;
+        mu11 += dx * dy;
+      }
+    }
+    mu20 /= m00;
+    mu02 /= m00;
+    mu11 /= m00;
+    final root = math.sqrt((mu20 - mu02) * (mu20 - mu02) + 4 * mu11 * mu11);
+    final longAxis = (mu20 + mu02 + root) / 2;
+    final shortAxis = (mu20 + mu02 - root) / 2;
+    if (shortAxis <= 0 || longAxis / shortAxis < 1.5) return null;
+    return 0.5 * math.atan2(2 * mu11, mu20 - mu02) * 180 / math.pi;
+  }
+
+  /// Cuts the word out of [source] and turns it level. The box (x1, y1, x2, y2, in pixels)
+  /// is the word's axis-aligned box and [angle] its tilt in degrees. The word's own length
+  /// and height are worked out from the box and the angle, so the crop is tight (plus
+  /// [margin] on every side), without background corners. Port of ai-vision's
+  /// `_level_word_crop`; training used the polygon's angle, reading uses
+  /// [estimateWordTilt]. Returns null when it cannot be done (the caller then uses the
+  /// plain box crop).
+  static img.Image? levelWordCrop(img.Image source, int x1, int y1, int x2, int y2, double? angle,
+      {double margin = 0.1}) {
+    final w = x2 - x1, h = y2 - y1;
+    if (angle == null || w < 4 || h < 4 || angle.abs() > 35) return null;
+    final theta = angle.abs() * math.pi / 180;
+    final c = math.cos(theta), s = math.sin(theta);
+    final den = c * c - s * s;
+    if (den < 0.3) return null;
+    final length = (w * c - h * s) / den;
+    final height = (h * c - w * s) / den;
+    if (length < 4 || height < 2 || height > length * 1.05) return null;
+    final outW = (length * (1 + 2 * margin)).round();
+    final outH = (height * (1 + 2 * margin)).round();
+    if (outW < 4 || outH < 4) return null;
+    final cx = (x1 + x2) / 2.0, cy = (y1 + y2) / 2.0;
+    final a = angle * math.pi / 180;
+    final ca = math.cos(a), sa = math.sin(a);
+    final out = img.Image(width: outW, height: outH);
+    final maxX = source.width - 1, maxY = source.height - 1;
+    for (var v = 0; v < outH; v++) {
+      for (var u = 0; u < outW; u++) {
+        final du = u - outW / 2.0, dv = v - outH / 2.0;
+        // inverse of OpenCV's rotation: positive angle turns the picture counter-clockwise
+        final sx = (ca * du - sa * dv + cx).clamp(0.0, maxX.toDouble());
+        final sy = (sa * du + ca * dv + cy).clamp(0.0, maxY.toDouble());
+        final x0 = sx.floor(), y0 = sy.floor();
+        final x1p = math.min(x0 + 1, maxX), y1p = math.min(y0 + 1, maxY);
+        final fx = sx - x0, fy = sy - y0;
+        final p00 = source.getPixel(x0, y0), p10 = source.getPixel(x1p, y0);
+        final p01 = source.getPixel(x0, y1p), p11 = source.getPixel(x1p, y1p);
+        double mix(num a00, num a10, num a01, num a11) =>
+            (a00 * (1 - fx) + a10 * fx) * (1 - fy) + (a01 * (1 - fx) + a11 * fx) * fy;
+        out.setPixelRgb(u, v,
+            mix(p00.r, p10.r, p01.r, p11.r).round(),
+            mix(p00.g, p10.g, p01.g, p11.g).round(),
+            mix(p00.b, p10.b, p01.b, p11.b).round());
+      }
+    }
+    return out;
+  }
+
   /// Otsu's method: the threshold that minimizes intra-class variance
   /// between the two pixel populations it splits.
   static int _otsuThreshold(img.Image src) {
