@@ -1143,11 +1143,25 @@ class ModelManager {
           final lx1 = bx.clamp(0, source.width - 2), ly1 = by.clamp(0, source.height - 2);
           final lx2 = (bx + bw).clamp(lx1 + 1, source.width), ly2 = (by + bh).clamp(ly1 + 1, source.height);
           final plainWord = img.copyCrop(source, x: lx1, y: ly1, width: lx2 - lx1, height: ly2 - ly1);
-          final tilt = LineNormalizer.estimateWordTilt(plainWord);
-          final leveled = LineNormalizer.levelWordCrop(source, lx1, ly1, lx2, ly2, tilt);
+          var tilt = LineNormalizer.estimateWordTilt(plainWord);
+          var leveled = LineNormalizer.levelWordCrop(source, lx1, ly1, lx2, ly2, tilt);
+          var turnedFirst = false;
+          // Nearly vertical word (tilt over 35): turn the crop 90 degrees first, then only a small
+          // tilt is left to level. The tilt is a line direction, so either 90 turn works; the
+          // word may end up upside down, which the 0/180 reads below cover.
+          if (leveled == null && tilt != null && tilt.abs() > 35) {
+            final sideways = img.copyRotate(plainWord, angle: 90);
+            final tilt2 = LineNormalizer.estimateWordTilt(sideways);
+            final leveled2 = LineNormalizer.levelWordCrop(sideways, 0, 0, sideways.width, sideways.height, tilt2);
+            if (leveled2 != null) {
+              leveled = leveled2;
+              tilt = tilt2;
+              turnedFirst = true;
+            }
+          }
           if (leveled != null) {
             wordCrop = leveled;
-            cropKind = 'word box levelled ${tilt!.toStringAsFixed(0)}deg';
+            cropKind = 'word box ${turnedFirst ? "turned 90 + " : ""}levelled ${tilt!.toStringAsFixed(0)}deg';
           } else {
             levelFailed = true;
             levelNote = tilt == null
