@@ -1082,6 +1082,8 @@ class ModelManager {
       // as training). No word box = not read, never a guess from the whole cap.
       img.Image wordCrop = cropped;
       String cropKind = 'cap';
+      bool levelFailed = false;   // model wants a levelled word but it could not be levelled
+      String levelNote = '';
 {% if ocr_use_charonly_detector %}
       if (_charOnlyLoaded) {
         final wb = _wordBoxIn(det, charOnlyDetections);
@@ -1115,6 +1117,11 @@ class ModelManager {
           if (leveled != null) {
             wordCrop = leveled;
             cropKind = 'word box levelled ${tilt!.toStringAsFixed(0)}deg';
+          } else {
+            levelFailed = true;
+            levelNote = tilt == null
+                ? 'no tilt found (too little text or no direction)'
+                : 'tilt ${tilt.toStringAsFixed(0)}deg cannot be levelled (limit 35)';
           }
         }
       }
@@ -1138,12 +1145,15 @@ class ModelManager {
       // Shown as "Trained OCR read" on the result screen and in the debug log.
       final String wordDetail = '$wordText ${((word['confidence'] as double) * 100).round()}%'
           ' vs ${word['second']} ${((word['secondConfidence'] as double) * 100).round()}%'
-          ' [$cropKind crop ${wordCrop.width}x${wordCrop.height}, ${_wordColorAware ? "colour" : "plain"} gray]';
+          ' [$cropKind crop ${wordCrop.width}x${wordCrop.height}, ${_wordColorAware ? "colour" : "plain"} gray]'
+          '${levelFailed ? " NOT levelled: $levelNote" : ""}';
       if (target.isEmpty) {
         return det.copyWith(ocrText: wordText, ocrCrnnText: wordDetail);
       }
       // Unsure: the top two words are close (e.g. DIESEL 52% vs PETROL 48%) -- do not pass it.
-      final bool wordUnsure = ((word['confidence'] as double) - (word['secondConfidence'] as double)) < 0.2;
+      // A word that could not be levelled is read less reliably: then 90% or more is needed.
+      final bool wordUnsure = ((word['confidence'] as double) - (word['secondConfidence'] as double)) < 0.2 ||
+          (levelFailed && (word['confidence'] as double) < 0.9);
       final bool wordMatched = !wordUnsure &&
           _matchesAnyTarget(_normalizeOcr(wordText), _splitTargets(target), contains: contains);
       if (wordUnsure) {
