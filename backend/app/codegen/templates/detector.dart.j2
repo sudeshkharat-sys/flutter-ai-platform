@@ -354,6 +354,30 @@ class ModelManager {
   // model was trained on); the model outputs one probability per label, in
   // the order of value_labels.txt.
 
+{% if ocr_use_charonly_detector %}
+  /// Word-box mode (cap -> word): the biggest box of the box-only detector that sits inside
+  /// [region] (the cap), skipping the detector's own "plate" (region) class. null = none found.
+  /// Own copy (own names) so it exists in whole-word-only apps, where the CRNN block is not built.
+  static DetectionResult? _wordBoxIn(DetectionResult region, List<DetectionResult> boxes) {
+    double inside(DetectionResult inner, DetectionResult outer) {
+      final l = inner.bbox.left > outer.bbox.left ? inner.bbox.left : outer.bbox.left;
+      final t = inner.bbox.top > outer.bbox.top ? inner.bbox.top : outer.bbox.top;
+      final r = inner.bbox.right < outer.bbox.right ? inner.bbox.right : outer.bbox.right;
+      final b = inner.bbox.bottom < outer.bbox.bottom ? inner.bbox.bottom : outer.bbox.bottom;
+      final iw = r > l ? r - l : 0.0;
+      final ih = b > t ? b - t : 0.0;
+      final area = inner.bbox.width * inner.bbox.height;
+      return area > 0 ? (iw * ih) / area : 0.0;
+    }
+    final found = boxes
+        .where((d) => d.className.trim().toLowerCase() != 'plate' && inside(d, region) >= 0.5)
+        .toList();
+    if (found.isEmpty) return null;
+    found.sort((a, b) => (b.bbox.width * b.bbox.height).compareTo(a.bbox.width * a.bbox.height));
+    return found.first;
+  }
+{% endif %}
+
   Interpreter? _wordInterpreter;
   List<String> _wordLabels = [];
   bool _wordModelLoaded = false;
@@ -1060,7 +1084,7 @@ class ModelManager {
       String cropKind = 'cap';
 {% if ocr_use_charonly_detector %}
       if (_charOnlyLoaded) {
-        final wb = _wordBoxInsideRegion(det, charOnlyDetections);
+        final wb = _wordBoxIn(det, charOnlyDetections);
         if (wb == null) {
           debugPrint('[OCR][WORD] no word box found inside "${det.className}" -- not read');
           return det.copyWith(
