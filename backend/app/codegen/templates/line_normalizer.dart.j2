@@ -237,9 +237,10 @@ class LineNormalizer {
   }
 
   /// Tilt of the text in a word crop, in degrees (0 = level, positive = clockwise on the
-  /// screen), or null when there is too little text or it has no direction. Port of
-  /// ai-vision's `_estimate_word_tilt`: the text pixels are the smaller part after Otsu,
-  /// and the angle of their main direction is taken.
+  /// screen), or null when it cannot be told. Port of ai-vision's `_estimate_word_tilt`
+  /// (row-projection search): the text pixels are found with Otsu, then every angle from
+  /// -90 to +89 is tried and the angle where the pixels pile up in the fewest rows (the
+  /// sharpest text lines) wins. Steadier than the old "main direction of the pixels".
   static double? estimateWordTilt(img.Image source) {
     final gray = img.grayscale(source);
     final t = _otsuThreshold(gray);
@@ -248,35 +249,61 @@ class LineNormalizer {
       if (p.r.toInt() > t) bright++;
     }
     final textIsBright = bright <= (gray.width * gray.height) / 2;   // text = the smaller part
-    bool isText(img.Pixel p) => (p.r.toInt() > t) == textIsBright;
-
-    var m00 = 0.0, sumX = 0.0, sumY = 0.0;
+    final allX = <int>[], allY = <int>[];
     for (final p in gray) {
-      if (isText(p)) {
-        m00 += 1;
-        sumX += p.x;
-        sumY += p.y;
+      if ((p.r.toInt() > t) == textIsBright) {
+        allX.add(p.x.toInt());
+        allY.add(p.y.toInt());
       }
     }
-    if (m00 < 30) return null;
-    final cx = sumX / m00, cy = sumY / m00;
-    var mu20 = 0.0, mu02 = 0.0, mu11 = 0.0;
-    for (final p in gray) {
-      if (isText(p)) {
-        final dx = p.x - cx, dy = p.y - cy;
-        mu20 += dx * dx;
-        mu02 += dy * dy;
-        mu11 += dx * dy;
+    final n = allX.length;
+    if (n < 30) return null;
+    // keep it fast: at most 3000 evenly spread text pixels (same picking as ai-vision's np.linspace)
+    final m = n > 3000 ? 3000 : n;
+    final xs = List<double>.filled(m, 0), ys = List<double>.filled(m, 0);
+    for (var i = 0; i < m; i++) {
+      final k = m == n ? i : ((i * (n - 1)) / (m - 1)).floor();
+      xs[i] = allX[k].toDouble();
+      ys[i] = allY[k].toDouble();
+    }
+    var minX = xs[0], maxX = xs[0], minY = ys[0], maxY = ys[0], sumX = 0.0, sumY = 0.0;
+    for (var i = 0; i < m; i++) {
+      sumX += xs[i];
+      sumY += ys[i];
+      if (xs[i] < minX) minX = xs[i];
+      if (xs[i] > maxX) maxX = xs[i];
+      if (ys[i] < minY) minY = ys[i];
+      if (ys[i] > maxY) maxY = ys[i];
+    }
+    final cx = sumX / m, cy = sumY / m;
+    final span = math.max(math.max(maxX - minX, maxY - minY), 1.0);
+    final binSize = span / 60.0;
+    final scores = List<double>.filled(180, 0);
+    var total = 0.0, bestScore = -1.0;
+    var best = 0;
+    final counts = List<int>.filled(400, 0);
+    for (var a = -90; a < 90; a++) {
+      final th = a * math.pi / 180;
+      final sn = math.sin(th), cs = math.cos(th);
+      counts.fillRange(0, counts.length, 0);
+      for (var i = 0; i < m; i++) {
+        final row = -sn * (xs[i] - cx) + cs * (ys[i] - cy);
+        final idx = ((row + 2 * span) / binSize).floor();
+        if (idx >= 0 && idx < counts.length) counts[idx]++;
+      }
+      var sc = 0.0;
+      for (final c in counts) {
+        sc += c.toDouble() * c;
+      }
+      scores[a + 90] = sc;
+      total += sc;
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = a;
       }
     }
-    mu20 /= m00;
-    mu02 /= m00;
-    mu11 /= m00;
-    final root = math.sqrt((mu20 - mu02) * (mu20 - mu02) + 4 * mu11 * mu11);
-    final longAxis = (mu20 + mu02 + root) / 2;
-    final shortAxis = (mu20 + mu02 - root) / 2;
-    if (shortAxis <= 0 || longAxis / shortAxis < 1.5) return null;
-    return 0.5 * math.atan2(2 * mu11, mu20 - mu02) * 180 / math.pi;
+    if (bestScore < 1.15 * (total / 180)) return null;   // no clear text lines (round blob, empty crop)
+    return best.toDouble();
   }
 
   /// Cuts the word out of [source] and turns it level. The box (x1, y1, x2, y2, in pixels)
@@ -327,7 +354,8 @@ class LineNormalizer {
     return out;
   }
 
-  /// Tilt bands (10 degrees each, -40..40) where EVERY word has enough training photos.
+  /// Tilt bands (10 degrees each, -40..40) where EVERY word has enough training photos and the words
+  /// are about equally common.
   /// [counts] is value_meta.json -> tilt_report -> counts (word -> photos per band). Same rule
   /// as ai-vision's `_safe_tilt_bands`.
   static List<int> safeTiltBands(Object? counts) {
@@ -349,7 +377,13 @@ class LineNormalizer {
           break;
         }
       }
-      if (ok) safe.add(b);
+      if (ok) {
+        // the words must also be about equally common here (the smaller count is at least 40% of the bigger)
+        final inBand = lists.map((c) => c[b]).toList();
+        final hi = inBand.reduce((a, d) => a > d ? a : d);
+        final lo = inBand.reduce((a, d) => a < d ? a : d);
+        if (lo >= 0.4 * hi) safe.add(b);
+      }
     }
     return safe;
   }
