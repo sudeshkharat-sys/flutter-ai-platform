@@ -163,6 +163,23 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
         ));
         continue;
       }
+      if (w['mlOnly'] == true) {
+        panels.add(Container(
+          margin: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: const Color(0xFF1A1A24), borderRadius: BorderRadius.circular(8)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${w['cls']}  -  ML Kit only', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+            Text('Answer: ${w['finalWord']}', style: const TextStyle(color: Colors.greenAccent, fontSize: 12, fontWeight: FontWeight.w700)),
+            Text('${w['readers']}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+            Text('Tilt found in the picture: ${deg(w['tilt'])}   |   word box ${w['boxSize']}',
+                style: const TextStyle(color: Colors.white70, fontSize: 11)),
+            const SizedBox(height: 6),
+            Image.memory(w['cropPng'] as Uint8List, fit: BoxFit.contain, height: 60),
+          ]),
+        ));
+        continue;
+      }
       final notes = <String>[
         'Read: ${w['read']}  ${_pct((w['conf'] as num).toDouble())}  (next: ${w['second']} ${_pct((w['secondConf'] as num).toDouble())})',
         'FINAL answer: ${w['finalWord']}   |   ${w['readers']}',

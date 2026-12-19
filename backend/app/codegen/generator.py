@@ -563,7 +563,7 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
     # no charset, no CTC -- just the .tflite plus its labels file
     # (value_labels.txt, uploaded as the bundle's "charset").
     ctx["ocr_uses_word"] = bool(ctx["ocr_enabled"] and any(
-        (entry.get("classOcrConfig") or {}).get(cls, {}).get("ocrEngine", "mlkit") == "word"
+        (entry.get("classOcrConfig") or {}).get(cls, {}).get("ocrEngine", "mlkit") in ("word", "wordbox_mlkit")
         for entry in models_manifest
         for cls in (entry.get("mandatoryClasses") or [])
         if (entry.get("classOcrConfig") or {}).get(cls, {}).get("ocrEnabled")
@@ -572,7 +572,15 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         _word_asset = next(
             (ma for ma in models_list if get_attr(ma, "model_kind", "detector") == "ocr_value"), None
         )
-        if _word_asset is None:
+        _wants_model = any(
+            (entry.get("classOcrConfig") or {}).get(cls, {}).get("ocrEngine", "mlkit") == "word"
+            for entry in models_manifest
+            for cls in (entry.get("mandatoryClasses") or [])
+            if (entry.get("classOcrConfig") or {}).get(cls, {}).get("ocrEnabled")
+        )
+        if _word_asset is None and not _wants_model:
+            print("[generator] Word box + ML Kit engine: no whole-word model needed, ML Kit reads the word box.")
+        elif _word_asset is None:
             print(
                 "[generator] WARNING: a class uses the 'Whole word' OCR engine but no "
                 "whole-word model (model_kind 'ocr_value') is attached to this app -- "

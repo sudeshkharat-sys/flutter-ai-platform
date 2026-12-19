@@ -1999,6 +1999,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                     ? `Whole-word model (${attachedWordModel.vision_project_name})`
                                                     : 'Whole-word model (attach one first)'}
                                                 </option>
+                                                <option value="wordbox_mlkit">Word box + ML Kit (no model, any tilt)</option>
                                                 <option value="mlkit">Generic (ML Kit)</option>
                                               </select>
                                               <select
@@ -2259,6 +2260,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                       ? `Whole word (${attachedWordModel.vision_project_name})`
                                                       : 'Whole word (attach one)'}
                                                   </option>
+                                                  <option value="wordbox_mlkit">Word box + ML Kit</option>
                                                   <option value="mlkit">ML Kit</option>
                                                 </select>
                                                 <select

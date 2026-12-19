@@ -411,7 +411,8 @@ class ModelManager {
       var hit = cleaned.contains(up);
       if (!hit) {
         for (final t in tokens) {
-          if ((t.length - up.length).abs() <= 1 && _wordEditDistance(t, up) <= 1) {
+          final maxEdit = (up.length * 0.2).floor();      // 80% like the word: 1 wrong letter in 6, none in 4
+          if ((t.length - up.length).abs() <= maxEdit && _wordEditDistance(t, up) <= maxEdit) {
             hit = true;
             break;
           }
@@ -467,14 +468,26 @@ class ModelManager {
   // true = the model was trained on word boxes (value_meta.json word_box_crops): it must only be
   // given the word box, never the whole cap.
   bool _wordBoxModel = false;
+  // true = no whole-word model in this app: classes with the "Word box + ML Kit" engine are read by Google ML Kit only.
+  bool _wordMlKitOnly = false;
   String? wordLoadError;
-  bool get isWordModelLoaded => _wordModelLoaded;
+  bool get isWordModelLoaded => _wordModelLoaded || _wordMlKitOnly;
   /// One-line summary for the debug log: the words it can read and the grayscale it expects.
-  String get wordInfo =>
+  String get wordInfo => _wordMlKitOnly
+      ? 'ML Kit reads the word box (no whole-word model in this app)'
+      : _wordInfoModel;
+  String get _wordInfoModel =>
       '${_wordLabels.join(" / ")}; ${_wordColorAware ? "colour-boosted" : "plain"} grayscale${_wordLevel ? "; word levelled" : ""}${_wordBoxModel ? "; word-box model" : ""}';
 
   Future<void> loadWordModel(String modelPath, String labelsPath, {String? metaPath}) async {
-    if (_wordModelLoaded) return;
+    if (_wordModelLoaded || _wordMlKitOnly) return;
+    if (modelPath.isEmpty) {
+      // No whole-word model attached: the word box is read by ML Kit only ("Word box + ML Kit" engine).
+      _wordMlKitOnly = true;
+      wordLoadError = null;
+      debugPrint('[OCR][WORD] no whole-word model: ML Kit reads the word box');
+      return;
+    }
     try {
       _wordInterpreter = await Interpreter.fromAsset(modelPath);
       if (metaPath != null) {
@@ -1176,7 +1189,7 @@ class ModelManager {
     final String target = useScanTruth ? _scanTruthValue! : (_classOcrTargets[det.className] ?? '');
     final String engine = _classOcrEngine[det.className] ?? 'mlkit';
     final bool contains = (_classOcrMatchMode[det.className] ?? 'exact') == 'contains';
-    if (engine != 'crnn' && engine != 'word' && target.isEmpty) return det;
+    if (engine != 'crnn' && engine != 'word' && engine != 'wordbox_mlkit' && target.isEmpty) return det;
 
     final int x = (det.bbox.left * source.width).round().clamp(0, source.width - 1);
     final int y = (det.bbox.top * source.height).round().clamp(0, source.height - 1);
@@ -1187,8 +1200,10 @@ class ModelManager {
     // Whole-word reader: classify the crop as one word (e.g. PETROL / DIESEL).
     // Not a CRNN/ML Kit read, so it returns here and never falls through.
 {% if ocr_uses_word %}
-    if (engine == 'word') {
-      if (!_wordModelLoaded || _wordInterpreter == null) {
+    if (engine == 'word' || engine == 'wordbox_mlkit') {
+      // "Word box + ML Kit": no whole-word model, Google ML Kit reads the word box (any tilt).
+      final bool mlOnly = engine == 'wordbox_mlkit';
+      if (!mlOnly && (!_wordModelLoaded || _wordInterpreter == null)) {
         debugPrint('[OCR][WORD] model not loaded${wordLoadError != null ? ": $wordLoadError" : ""}');
         return det.copyWith(ocrCrnnText: 'WORD MODEL NOT LOADED: ${wordLoadError ?? "unknown"}');
       }
@@ -1230,7 +1245,7 @@ class ModelManager {
         // estimated from the crop (training used the polygon's angle); the box is the
         // detector's own word box, without margin. If it cannot be levelled, the plain
         // crop above is read.
-        if (_wordLevel) {
+        if (_wordLevel || mlOnly) {
           final lx1 = bx.clamp(0, source.width - 2), ly1 = by.clamp(0, source.height - 2);
           final lx2 = (bx + bw).clamp(lx1 + 1, source.width), ly2 = (by + bh).clamp(ly1 + 1, source.height);
           final plainWord = img.copyCrop(source, x: lx1, y: ly1, width: lx2 - lx1, height: ly2 - ly1);
@@ -1289,6 +1304,59 @@ class ModelManager {
         }
       }
 {% endif %}
+      if (mlOnly) {
+        // ML Kit only. Tries, until one gives a word that matches the target: the word box as detected, the
+        // levelled word, the levelled word upside down. A known word = the text contains a target word, or is
+        // at least 80% like it (one wrong letter in 6). Target empty = just read and record the text.
+        final targets = _splitTargets(target).map(_normalizeOcr).where((t) => t.isNotEmpty).toList();
+        final tries = <String, img.Image>{'as detected': plainWordCrop};
+        if (!identical(wordCrop, plainWordCrop)) {
+          tries['levelled'] = wordCrop;
+          tries['levelled+180'] = img.copyRotate(wordCrop, angle: 180);
+        } else {
+          tries['upside down'] = img.copyRotate(plainWordCrop, angle: 180);
+        }
+        String? foundWord;
+        String foundHow = '';
+        String firstText = '';
+        final notes = <String>[];
+        for (final e in tries.entries) {
+          final t = await _mlkitReadWord(e.value);
+          notes.add('${e.key}="$t"');
+          if (firstText.isEmpty && t != '(nothing)') firstText = t;
+          if (targets.isNotEmpty) {
+            final m = _matchWordLabel(t, targets);
+            if (m != null) {
+              foundWord = m;
+              foundHow = e.key;
+              break;
+            }
+          } else {
+            break;     // nothing to match against: the first read is the answer
+          }
+        }
+        final readText = foundWord ?? (firstText.isEmpty ? '' : firstText);
+        final String detail = 'ML KIT ONLY [$cropKind ${wordCrop.width}x${wordCrop.height}] tilt=${dbgTilt?.toStringAsFixed(0)} '
+            '${notes.join(" ")}'
+            '${foundWord != null ? " -> FOUND $foundWord ($foundHow)" : (targets.isEmpty ? "" : " -> target not found")}';
+        wordDebug.insert(0, {
+          'cls': det.className,
+          'filter': lightFilter,
+          'mlOnly': true,
+          'finalWord': readText,
+          'readers': detail,
+          'cropKind': cropKind,
+          'tilt': dbgTilt,
+          'cropW': wordCrop.width,
+          'cropH': wordCrop.height,
+          'boxSize': dbgBoxSize,
+          'cropPng': Uint8List.fromList(img.encodePng(wordCrop)),
+        });
+        if (wordDebug.length > 12) wordDebug.removeLast();
+        debugPrint('[OCR][WORD][MLKIT-ONLY] $detail');
+        if (targets.isEmpty) return det.copyWith(ocrText: readText, ocrCrnnText: detail);
+        return det.copyWith(ocrText: readText, isOcrMatch: foundWord != null, ocrCrnnText: detail);
+      }
       // Trained on word boxes but no word box was used (box-only detector not attached to the app,
       // or not loaded): reading the whole cap would be a confident wrong answer. Do not read.
       if (_wordBoxModel && cropKind == 'cap') {
