@@ -424,6 +424,32 @@ class LineNormalizer {
     return out;
   }
 
+  /// Size of the word's tilt (0..90 degrees, no direction) worked out from the SHAPE of its upright box and
+  /// how long the word is compared with its height ([aspect], about 4.8 for PETROL / DIESEL):
+  ///   box width / height = (aspect * cos t + sin t) / (aspect * sin t + cos t)
+  /// A wide box means a flat word, a square box 45 degrees, a tall box a steep word. The direction
+  /// (clockwise or not) is not in the box; it comes from the pixels. Used to cross-check the pixel estimate.
+  static double tiltFromBoxShape(int boxW, int boxH, {double aspect = 4.8}) {
+    if (boxW <= 0 || boxH <= 0) return 0;
+    final ratio = boxW / boxH;
+    if (ratio >= aspect) return 0;
+    if (ratio <= 1 / aspect) return 90;
+    double f(double deg) {
+      final t = deg * math.pi / 180;
+      return (aspect * math.cos(t) + math.sin(t)) / (aspect * math.sin(t) + math.cos(t));
+    }
+    var lo = 0.0, hi = 90.0;
+    for (var i = 0; i < 40; i++) {
+      final mid = (lo + hi) / 2;
+      if (f(mid) > ratio) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return (lo + hi) / 2;
+  }
+
   /// Tilt bands (10 degrees each, -40..40) where EVERY word has enough training photos and the words
   /// are about equally common.
   /// [counts] is value_meta.json -> tilt_report -> counts (word -> photos per band). Same rule

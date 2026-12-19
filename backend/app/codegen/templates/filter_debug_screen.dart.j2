@@ -167,6 +167,9 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
         'Read: ${w['read']}  ${_pct((w['conf'] as num).toDouble())}  (next: ${w['second']} ${_pct((w['secondConf'] as num).toDouble())})',
         'Filter on the picture: ${w['filter']}   |   word reader looks at: ${w['readFrom']}',
         'Tilt found in the picture: ${deg(w['tilt'])}',
+        if (w['boxSize'] != null)
+          'Tilt from the BOX SHAPE (${w['boxSize']} box, word about 4.8x longer than high): ${deg(w['boxTilt'])}'
+              '${(w['boxTilt'] != null && w['tilt'] != null) ? "   (differs from the pixels by ${(((w['boxTilt'] as num) - (w['tilt'] as num)).abs()).toStringAsFixed(0)} deg)" : ""}',
         'Model trained levelled: ${w['levelModel'] == true ? 'yes' : 'no'}   |   safe tilt bands: ${(w['safeBands'] as List).isEmpty ? 'not in the model file' : (w['safeBands'] as List).join(', ')}',
         'Turned to safe tilt: ${w['turnedTo'] == null ? 'no' : deg(w['turnedTo'])}',
         'Crop: ${w['cropKind']}  ${w['cropW']}x${w['cropH']} px  ->  model input 256x32',

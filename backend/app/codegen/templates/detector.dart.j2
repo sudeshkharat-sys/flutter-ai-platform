@@ -1158,6 +1158,8 @@ class ModelManager {
       bool levelFailed = false;   // model wants a levelled word but it could not be levelled
       double? dbgTilt;            // debug: tilt estimated from the picture
       double? dbgTurnedTo;        // debug: safe tilt the word was turned to (null = not turned)
+      double? dbgBoxMag;          // debug: size of the tilt worked out from the box shape (0..90, no direction)
+      String dbgBoxSize = '';     // debug: the detector's word box size, e.g. 108x110
       String levelNote = '';
 {% if ocr_use_charonly_detector %}
       if (_charOnlyLoaded) {
@@ -1172,6 +1174,8 @@ class ModelManager {
         final int by = (wb.bbox.top * source.height).round();
         final int bw = (wb.bbox.width * source.width).round();
         final int bh = (wb.bbox.height * source.height).round();
+        dbgBoxMag = LineNormalizer.tiltFromBoxShape(bw, bh);
+        dbgBoxSize = '${bw}x$bh';
         final int mx = (bw * 0.1).round(), my = (bh * 0.1).round();
         final int wx = (bx - mx).clamp(0, source.width - 1);
         final int wy = (by - my).clamp(0, source.height - 1);
@@ -1275,7 +1279,9 @@ class ModelManager {
       final String mlPlain = await _mlkitReadForDebug(plainWordCrop);
       final String mlLevel = await _mlkitReadForDebug(wordCrop);
       final String mlLevel180 = await _mlkitReadForDebug(img.copyRotate(wordCrop, angle: 180));
-      mlNote = ' | MLKIT tilt=${dbgTilt?.toStringAsFixed(0)} as detected="$mlPlain" levelled="$mlLevel" levelled+180="$mlLevel180"';
+      final double? boxSigned = (dbgBoxMag == null || dbgTilt == null) ? null : (dbgTilt < 0 ? -dbgBoxMag : dbgBoxMag);
+      mlNote = ' | BOXTILT box=$dbgBoxSize shape=${boxSigned?.toStringAsFixed(0)} pixels=${dbgTilt?.toStringAsFixed(0)}'
+          ' | MLKIT as detected="$mlPlain" levelled="$mlLevel" levelled+180="$mlLevel180"';
       debugPrint('[OCR][WORD][MLKIT] tilt=${dbgTilt?.toStringAsFixed(1)} crop=$cropKind plain="$mlPlain" level="$mlLevel" level180="$mlLevel180" wordModel=$wordText');
 {% endif %}
       debugPrint('[OCR][WORD] class="${det.className}" read="$wordText" '
@@ -1307,6 +1313,8 @@ class ModelManager {
         'cropPng': Uint8List.fromList(img.encodePng(wordCrop)),
         'inputPng': word['inputPng'],
 {% if debug_filter %}
+        'boxSize': dbgBoxSize,
+        'boxTilt': boxSigned,
         'mlPlain': mlPlain,
         'mlLevel': mlLevel,
         'mlLevel180': mlLevel180,
