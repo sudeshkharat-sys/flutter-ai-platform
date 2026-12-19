@@ -1354,8 +1354,13 @@ class ModelManager {
         });
         if (wordDebug.length > 12) wordDebug.removeLast();
         debugPrint('[OCR][WORD][MLKIT-ONLY] $detail');
-        if (targets.isEmpty) return det.copyWith(ocrText: readText, ocrCrnnText: detail);
-        return det.copyWith(ocrText: readText, isOcrMatch: foundWord != null, ocrCrnnText: detail);
+        // Normal APK: a short text. Debug APK: the full detail (what ML Kit read on each try, tilt, crop).
+        final String shortDetail = foundWord != null
+            ? 'Read: $foundWord'
+            : (targets.isEmpty ? 'Read: $readText' : 'Target not found (read: ${readText.isEmpty ? "nothing" : readText})');
+        final String shownDetail = {% if debug_filter %}detail{% else %}shortDetail{% endif %};
+        if (targets.isEmpty) return det.copyWith(ocrText: readText, ocrCrnnText: shownDetail);
+        return det.copyWith(ocrText: readText, isOcrMatch: foundWord != null, ocrCrnnText: shownDetail);
       }
       // Trained on word boxes but no word box was used (box-only detector not attached to the app,
       // or not loaded): reading the whole cap would be a confident wrong answer. Do not read.
@@ -1435,6 +1440,8 @@ class ModelManager {
           ' [$cropKind crop ${wordCrop.width}x${wordCrop.height}, ${_wordColorAware ? "colour" : "plain"} gray]'
           ' turns: ${word['votes']}'
           '${levelFailed ? " NOT levelled: $levelNote" : ""}$mlNote | READERS: $readers';
+      // Normal APK: just the answer. Debug APK: the full detail (turns, crop, tilt, both readers).
+      final String shownDetail = {% if debug_filter %}wordDetail{% else %}finalWord{% endif %};
       wordDebug.insert(0, {
         'cls': det.className,
         'filter': lightFilter,
@@ -1470,17 +1477,17 @@ class ModelManager {
           'safeBands=$_wordSafeBands turnedTo=${dbgTurnedTo?.toStringAsFixed(0)} crop=$cropKind '
           '${wordCrop.width}x${wordCrop.height} ${_wordColorAware ? "colour" : "plain"} gray turns=${word['votes']} read=$wordText');
       if (target.isEmpty) {
-        return det.copyWith(ocrText: finalWord, ocrCrnnText: wordDetail);
+        return det.copyWith(ocrText: finalWord, ocrCrnnText: shownDetail);
       }
       // Unsure: the top two words are close (e.g. DIESEL 52% vs PETROL 48%) -- do not pass it. A word that could
       // not be levelled needs 90% or more. The second reader (ML Kit) can settle it, see above.
       final bool wordMatched = !finalUnsure &&
           _matchesAnyTarget(_normalizeOcr(finalWord), _splitTargets(target), contains: contains);
       if (finalUnsure) {
-        return det.copyWith(ocrText: finalWord, isOcrMatch: false, ocrCrnnText: 'UNSURE -- $wordDetail');
+        return det.copyWith(ocrText: finalWord, isOcrMatch: false, ocrCrnnText: 'UNSURE -- $shownDetail');
       }
       debugPrint('[OCR][WORD] compare read="${_normalizeOcr(finalWord)}" targets=${_splitTargets(target)} matched=$wordMatched');
-      return det.copyWith(ocrText: finalWord, isOcrMatch: wordMatched, ocrCrnnText: wordDetail);
+      return det.copyWith(ocrText: finalWord, isOcrMatch: wordMatched, ocrCrnnText: shownDetail);
     }
 {% endif %}
 
