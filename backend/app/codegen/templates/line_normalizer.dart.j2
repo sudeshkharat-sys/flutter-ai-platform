@@ -50,10 +50,34 @@ class LineNormalizer {
   /// models trained with "Match the Android app" (plain_gray) use plain grayscale.
   Float32List normalizeForWord(img.Image source, {bool colorAware = false}) {
     final gray = colorAware ? _colorAwareGray(source) : img.grayscale(source);
-    final enhanced = claheApprox(gray, clipLimit: 3.0, tilesX: 8, tilesY: 8);
+    final enhanced = _claheLikeOpenCv(gray, clipLimit: 3.0, tilesX: 8, tilesY: 8);
     final polarityFixed = _fixPolarity(enhanced);
     final letterboxed = _resizeAndLetterbox(polarityFixed);
     return _toFloat32(letterboxed);
+  }
+
+  /// CLAHE for the WORD reader, like OpenCV does it: when the crop's width or height is not a multiple of
+  /// the tile count, the picture is first padded (mirrored edge, BORDER_REFLECT_101) up to a multiple, then
+  /// the contrast step runs, then the padding is cut off again. Without this, crops of some sizes (for
+  /// example 28 or 33 px wide after a 90 degree turn) made empty tiles and the read failed with
+  /// "Invalid argument(s): 1". [claheApprox] stays as it was: the character reader shares it.
+  static img.Image _claheLikeOpenCv(img.Image src, {double clipLimit = 3.0, int tilesX = 8, int tilesY = 8}) {
+    final w = src.width, h = src.height;
+    if (w < tilesX || h < tilesY) return _equalizeHistogram(src);
+    final pw = (w % tilesX == 0) ? w : (w ~/ tilesX + 1) * tilesX;
+    final ph = (h % tilesY == 0) ? h : (h ~/ tilesY + 1) * tilesY;
+    if (pw == w && ph == h) return claheApprox(src, clipLimit: clipLimit, tilesX: tilesX, tilesY: tilesY);
+    final padded = img.Image(width: pw, height: ph);
+    for (var y = 0; y < ph; y++) {
+      final sy = y < h ? y : 2 * (h - 1) - y;       // mirrored edge
+      for (var x = 0; x < pw; x++) {
+        final sx = x < w ? x : 2 * (w - 1) - x;
+        final p = src.getPixel(sx, sy);
+        padded.setPixelRgb(x, y, p.r.toInt(), p.g.toInt(), p.b.toInt());
+      }
+    }
+    final enhanced = claheApprox(padded, clipLimit: clipLimit, tilesX: tilesX, tilesY: tilesY);
+    return img.copyCrop(enhanced, x: 0, y: 0, width: w, height: h);
   }
 
   /// Port of ai-vision's `_color_aware_gray` (crnn_training.py): keeps strongly
@@ -316,18 +340,65 @@ class LineNormalizer {
   static img.Image? levelWordCrop(img.Image source, int x1, int y1, int x2, int y2, double? angle,
       {double margin = 0.1}) {
     final w = x2 - x1, h = y2 - y1;
-    if (angle == null || w < 4 || h < 4 || angle.abs() > 35) return null;
+    if (angle == null || w < 4 || h < 4) return null;
+    // Steeper than 35 degrees the box formula below cannot work (at 45 degrees the box is as wide as it is
+    // tall): the word is measured from its text pixels instead. Above 60 the caller turns the crop 90 first.
+    if (angle.abs() > 35) {
+      return angle.abs() <= 60 ? _levelWordCropByText(source, x1, y1, x2, y2, angle, margin) : null;
+    }
     final theta = angle.abs() * math.pi / 180;
     final c = math.cos(theta), s = math.sin(theta);
     final den = c * c - s * s;
-    if (den < 0.3) return null;
+    if (den < 0.3) return _levelWordCropByText(source, x1, y1, x2, y2, angle, margin);
     final length = (w * c - h * s) / den;
     final height = (h * c - w * s) / den;
     if (length < 4 || height < 2 || height > length * 1.05) return null;
     final outW = (length * (1 + 2 * margin)).round();
     final outH = (height * (1 + 2 * margin)).round();
     if (outW < 4 || outH < 4) return null;
-    final cx = (x1 + x2) / 2.0, cy = (y1 + y2) / 2.0;
+    return _warpLevel(source, (x1 + x2) / 2.0, (y1 + y2) / 2.0, outW, outH, angle);
+  }
+
+  /// Levelling for steep words (35..60 degrees): length and height of the word come from its text pixels
+  /// (Otsu, smaller part) measured along and across the tilt, instead of from the box formula. Port of
+  /// ai-vision's `_level_word_crop_text`.
+  static img.Image? _levelWordCropByText(img.Image source, int x1, int y1, int x2, int y2, double angle, double margin) {
+    final w = x2 - x1, h = y2 - y1;
+    final plain = img.grayscale(img.copyCrop(source, x: x1, y: y1, width: w, height: h));
+    final t = _otsuThreshold(plain);
+    var bright = 0;
+    for (final p in plain) {
+      if (p.r.toInt() > t) bright++;
+    }
+    final textIsBright = bright <= (w * h) / 2;
+    final th = angle * math.pi / 180;
+    final c = math.cos(th), s = math.sin(th);
+    final cx0 = w / 2.0, cy0 = h / 2.0;
+    final us = <double>[], vs = <double>[];
+    for (final p in plain) {
+      if ((p.r.toInt() > t) == textIsBright) {
+        final dx = p.x - cx0, dy = p.y - cy0;
+        us.add(dx * c + dy * s);        // along the text
+        vs.add(-dx * s + dy * c);       // across the text
+      }
+    }
+    if (us.length < 30) return null;
+    us.sort();
+    vs.sort();
+    final lo = ((us.length - 1) * 0.01).round(), hi = ((us.length - 1) * 0.99).round();
+    final length = us[hi] - us[lo], height = vs[hi] - vs[lo];
+    if (length < 4 || height < 2 || height > length * 1.05) return null;
+    final uc = (us[hi] + us[lo]) / 2, vc = (vs[hi] + vs[lo]) / 2;
+    final cx = x1 + cx0 + uc * c - vc * s, cy = y1 + cy0 + uc * s + vc * c;
+    final outW = (length * (1 + 2 * margin)).round();
+    final outH = (height * (1 + 2 * margin)).round();
+    if (outW < 4 || outH < 4) return null;
+    return _warpLevel(source, cx, cy, outW, outH, angle);
+  }
+
+  /// Cuts an outW x outH window centred on (cx, cy) out of [source], turned by [angle] degrees so that a word
+  /// tilted by [angle] comes out level (same as OpenCV's rotation: positive turns the picture counter-clockwise).
+  static img.Image _warpLevel(img.Image source, double cx, double cy, int outW, int outH, double angle) {
     final a = angle * math.pi / 180;
     final ca = math.cos(a), sa = math.sin(a);
     final out = img.Image(width: outW, height: outH);
@@ -335,7 +406,6 @@ class LineNormalizer {
     for (var v = 0; v < outH; v++) {
       for (var u = 0; u < outW; u++) {
         final du = u - outW / 2.0, dv = v - outH / 2.0;
-        // inverse of OpenCV's rotation: positive angle turns the picture counter-clockwise
         final sx = (ca * du - sa * dv + cx).clamp(0.0, maxX.toDouble());
         final sy = (sa * du + ca * dv + cy).clamp(0.0, maxY.toDouble());
         final x0 = sx.floor(), y0 = sy.floor();
