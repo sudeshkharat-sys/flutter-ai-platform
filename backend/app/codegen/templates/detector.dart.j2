@@ -354,11 +354,10 @@ class ModelManager {
   // model was trained on); the model outputs one probability per label, in
   // the order of value_labels.txt.
 
-{% if debug_filter %}
-  /// DEBUG APK only: what Google ML Kit reads on a word crop. The crop is enlarged (at least 96 px high) and
-  /// given a white border first. Returns the text in upper case, '(nothing)' or '(error: ...)'. Used to see
-  /// at which tilts ML Kit can read the word, next to the whole-word model.
-  static Future<String> _mlkitReadForDebug(img.Image crop) async {
+  /// What Google ML Kit reads on a word crop (second reader next to the whole-word model). The crop is enlarged
+  /// (at least 96 px high) and given a white border first. Returns the text in upper case, '(nothing)' or
+  /// '(error: ...)'. ML Kit finds the text direction itself, so a tilted or upside-down word is still read.
+  static Future<String> _mlkitReadWord(img.Image crop) async {
     try {
       var big = crop;
       if (big.height < 96) big = img.copyResize(big, height: 96, interpolation: img.Interpolation.cubic);
@@ -382,7 +381,50 @@ class ModelManager {
       return '(error: $e)';
     }
   }
-{% endif %}
+
+  /// true = Google ML Kit reads the word box too and is used as the second reader (see the rules where it is
+  /// used). false = only the whole-word model decides, as before.
+  static const bool _wordUseMlKit = true;
+
+  static int _wordEditDistance(String a, String b) {
+    var prev = List<int>.generate(b.length + 1, (j) => j);
+    for (var i = 1; i <= a.length; i++) {
+      final cur = List<int>.filled(b.length + 1, 0);
+      cur[0] = i;
+      for (var j = 1; j <= b.length; j++) {
+        final cost = a[i - 1] == b[j - 1] ? 0 : 1;
+        cur[j] = math.min(math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
+  /// Which of the model's words ML Kit's text is: the text contains the word, or one word of it is a single
+  /// letter off (DIESE -> DIESEL). null = none of them, or two different ones (unclear).
+  static String? _matchWordLabel(String mlText, List<String> labels) {
+    final cleaned = mlText.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9 ]'), ' ');
+    final tokens = cleaned.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    String? found;
+    for (final label in labels) {
+      final up = label.toUpperCase();
+      var hit = cleaned.contains(up);
+      if (!hit) {
+        for (final t in tokens) {
+          if ((t.length - up.length).abs() <= 1 && _wordEditDistance(t, up) <= 1) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (hit) {
+        if (found != null && found != label) return null;
+        found = label;
+      }
+    }
+    return found;
+  }
+
 
 {% if ocr_use_charonly_detector %}
   /// Word-box mode (cap -> word): the biggest box of the box-only detector that sits inside
@@ -1273,12 +1315,45 @@ class ModelManager {
       final String wordText = word['label'] as String;
       _saveWordDebug(det.className, wordText, wordCrop, word['inputPng'] as Uint8List?);
       String mlNote = '';
+      // Second reader: Google ML Kit reads the same word box (only when a word box was used: a whole cap has
+      // other small print). Rules:
+      //  * both readers give the same word        -> sure (even if the model alone was unsure)
+      //  * the model is UNSURE, ML Kit gives a known word -> ML Kit's word is used
+      //  * the model is SURE but ML Kit gives another known word -> UNSURE (retake)
+      //  * ML Kit gives nothing useful            -> the whole-word model decides, as before
+      final double confTop = word['confidence'] as double;
+      final double confSecond = word['secondConfidence'] as double;
+      final bool modelUnsure = (confTop - confSecond) < 0.2 || (levelFailed && confTop < 0.9);
+      String mlText = '';
+      String? mlWord;
+      if (_wordUseMlKit && cropKind != 'cap') {
+        mlText = await _mlkitReadWord(wordCrop);
+        mlWord = _matchWordLabel(mlText, _wordLabels);
+      }
+      String finalWord = wordText;
+      bool finalUnsure = modelUnsure;
+      String readers = 'ML Kit off or no word box';
+      if (_wordUseMlKit && cropKind != 'cap') {
+        if (mlWord == null) {
+          readers = 'ML Kit "$mlText" is not a known word -> model decides';
+        } else if (mlWord == wordText) {
+          readers = 'ML Kit "$mlText" AGREES';
+          finalUnsure = false;
+        } else if (modelUnsure) {
+          readers = 'ML Kit "$mlText" used (model unsure)';
+          finalWord = mlWord;
+          finalUnsure = false;
+        } else {
+          readers = 'ML Kit "$mlText" DISAGREES with the model ($wordText) -> retake';
+          finalUnsure = true;
+        }
+      }
 {% if debug_filter %}
-      // Debug APK: also let Google ML Kit read the same word, three ways, to see at which tilt it can read:
-      // the word box as detected (tilted), the levelled word, and the levelled word upside down.
-      final String mlPlain = await _mlkitReadForDebug(plainWordCrop);
-      final String mlLevel = await _mlkitReadForDebug(wordCrop);
-      final String mlLevel180 = await _mlkitReadForDebug(img.copyRotate(wordCrop, angle: 180));
+      // Debug APK: ML Kit also reads the word box as detected (tilted) and the levelled word upside down, to see
+      // at which tilt it can read. (The levelled read is the one above.)
+      final String mlPlain = await _mlkitReadWord(plainWordCrop);
+      final String mlLevel = mlText.isNotEmpty ? mlText : await _mlkitReadWord(wordCrop);
+      final String mlLevel180 = await _mlkitReadWord(img.copyRotate(wordCrop, angle: 180));
       final double? boxSigned = (dbgBoxMag == null || dbgTilt == null) ? null : (dbgTilt < 0 ? -dbgBoxMag : dbgBoxMag);
       mlNote = ' | BOXTILT box=$dbgBoxSize shape=${boxSigned?.toStringAsFixed(0)} pixels=${dbgTilt?.toStringAsFixed(0)}'
           ' | MLKIT as detected="$mlPlain" levelled="$mlLevel" levelled+180="$mlLevel180"';
@@ -1291,7 +1366,7 @@ class ModelManager {
           ' vs ${word['second']} ${((word['secondConfidence'] as double) * 100).round()}%'
           ' [$cropKind crop ${wordCrop.width}x${wordCrop.height}, ${_wordColorAware ? "colour" : "plain"} gray]'
           ' turns: ${word['votes']}'
-          '${levelFailed ? " NOT levelled: $levelNote" : ""}$mlNote';
+          '${levelFailed ? " NOT levelled: $levelNote" : ""}$mlNote | READERS: $readers';
       wordDebug.insert(0, {
         'cls': det.className,
         'filter': lightFilter,
@@ -1310,6 +1385,8 @@ class ModelManager {
         'votes': word['votes'].toString(),
         'levelNote': levelFailed ? levelNote : '',
         'readFrom': 'original picture (the light filter is only for the detector)',
+        'readers': readers,
+        'finalWord': finalWord,
         'cropPng': Uint8List.fromList(img.encodePng(wordCrop)),
         'inputPng': word['inputPng'],
 {% if debug_filter %}
@@ -1325,19 +1402,17 @@ class ModelManager {
           'safeBands=$_wordSafeBands turnedTo=${dbgTurnedTo?.toStringAsFixed(0)} crop=$cropKind '
           '${wordCrop.width}x${wordCrop.height} ${_wordColorAware ? "colour" : "plain"} gray turns=${word['votes']} read=$wordText');
       if (target.isEmpty) {
-        return det.copyWith(ocrText: wordText, ocrCrnnText: wordDetail);
+        return det.copyWith(ocrText: finalWord, ocrCrnnText: wordDetail);
       }
-      // Unsure: the top two words are close (e.g. DIESEL 52% vs PETROL 48%) -- do not pass it.
-      // A word that could not be levelled is read less reliably: then 90% or more is needed.
-      final bool wordUnsure = ((word['confidence'] as double) - (word['secondConfidence'] as double)) < 0.2 ||
-          (levelFailed && (word['confidence'] as double) < 0.9);
-      final bool wordMatched = !wordUnsure &&
-          _matchesAnyTarget(_normalizeOcr(wordText), _splitTargets(target), contains: contains);
-      if (wordUnsure) {
-        return det.copyWith(ocrText: wordText, isOcrMatch: false, ocrCrnnText: 'UNSURE -- $wordDetail');
+      // Unsure: the top two words are close (e.g. DIESEL 52% vs PETROL 48%) -- do not pass it. A word that could
+      // not be levelled needs 90% or more. The second reader (ML Kit) can settle it, see above.
+      final bool wordMatched = !finalUnsure &&
+          _matchesAnyTarget(_normalizeOcr(finalWord), _splitTargets(target), contains: contains);
+      if (finalUnsure) {
+        return det.copyWith(ocrText: finalWord, isOcrMatch: false, ocrCrnnText: 'UNSURE -- $wordDetail');
       }
-      debugPrint('[OCR][WORD] compare read="${_normalizeOcr(wordText)}" targets=${_splitTargets(target)} matched=$wordMatched');
-      return det.copyWith(ocrText: wordText, isOcrMatch: wordMatched, ocrCrnnText: wordDetail);
+      debugPrint('[OCR][WORD] compare read="${_normalizeOcr(finalWord)}" targets=${_splitTargets(target)} matched=$wordMatched');
+      return det.copyWith(ocrText: finalWord, isOcrMatch: wordMatched, ocrCrnnText: wordDetail);
     }
 {% endif %}
 

@@ -165,6 +165,7 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
       }
       final notes = <String>[
         'Read: ${w['read']}  ${_pct((w['conf'] as num).toDouble())}  (next: ${w['second']} ${_pct((w['secondConf'] as num).toDouble())})',
+        'FINAL answer: ${w['finalWord']}   |   ${w['readers']}',
         'Filter on the picture: ${w['filter']}   |   word reader looks at: ${w['readFrom']}',
         'Tilt found in the picture: ${deg(w['tilt'])}',
         if (w['boxSize'] != null)
