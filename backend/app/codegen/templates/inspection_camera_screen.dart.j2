@@ -549,6 +549,11 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
     setState(() => _isAnalyzing = true);
     try {
       _addLog('--- Start Inference ---');
+      if (!(_cameraController?.value.isInitialized ?? false)) {
+        _addLog('Capture skipped: the camera is re-starting. Tap capture again.');
+        if (mounted) setState(() => _isAnalyzing = false);
+        return;
+      }
       final XFile image = await _cameraController!.takePicture();
       final bytes = await image.readAsBytes();
       try { await File(image.path).delete(); } catch (_) {} // free the cache copy
@@ -614,6 +619,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         }
       }
 
+      if (!mounted) return;
       setState(() {
         _bestResult = null;
         _mandatoryClassResults = {};
@@ -668,6 +674,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       // the CNN engine's OcrRecognizer._runOcrOnBbox) alongside the region
       // boxes themselves, so DetectionOverlay below draws individual
       // character boxes on the photo too -- not just the plate/region box.
+      if (!mounted) return;
       setState(() => _allDetections = [
             ...allDetections,
             for (final d in allDetections) ...?d.ocrCharBoxes,
@@ -2176,6 +2183,11 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
     setState(() => _isAnalyzing = true);
     try {
       _addLog('--- Start Inference ---');
+      if (!(_cameraController?.value.isInitialized ?? false)) {
+        _addLog('Capture skipped: the camera is re-starting. Tap capture again.');
+        if (mounted) setState(() => _isAnalyzing = false);
+        return;
+      }
       final XFile image = await _cameraController!.takePicture();
       final bytes = await image.readAsBytes();
       try { await File(image.path).delete(); } catch (_) {} // free the cache copy
@@ -2241,6 +2253,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         }
       }
 
+      if (!mounted) return;
       setState(() {
         _bestResult = null;
         _capturedImageBytes = bytes;
@@ -2274,6 +2287,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       // the CNN engine's OcrRecognizer._runOcrOnBbox) alongside the region
       // boxes themselves, so DetectionOverlay below draws individual
       // character boxes on the photo too -- not just the plate/region box.
+      if (!mounted) return;
       setState(() => _allDetections = [
             ...allDetections,
             for (final d in allDetections) ...?d.ocrCharBoxes,

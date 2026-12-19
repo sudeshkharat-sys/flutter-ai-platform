@@ -438,14 +438,20 @@ class ModelManager {
   /// or null if the model/shape is unusable.
   static Future<Map<String, dynamic>?> _readWord(Interpreter interpreter, List<String> labels, img.Image crop, bool colorAware) async {
     final cropPngBytes = Uint8List.fromList(img.encodePng(crop));
+    lastWordError = null;
     try {
-      return await compute(_runWordInference, {
+      final res = await compute(_runWordInference, {
         'cropPngBytes': cropPngBytes,
         'interpreter_address': interpreter.address,
         'labels': labels,
         'colorAware': colorAware,
       });
+      if (res == null) {
+        lastWordError = 'crop ${crop.width}x${crop.height} could not be read, or the model input/output shape does not match value_labels.txt';
+      }
+      return res;
     } catch (e) {
+      lastWordError = 'exception on crop ${crop.width}x${crop.height}: $e';
       debugPrint('[OCR][WORD] inference failed: $e');
       return null;
     }
@@ -1215,7 +1221,18 @@ class ModelManager {
       }
       final word = await _readWord(_wordInterpreter!, _wordLabels, wordCrop, _wordColorAware);
       if (word == null) {
-        return det.copyWith(ocrCrnnText: 'WORD READ FAILED (shape mismatch or error -- see device log [OCR][WORD])');
+        wordDebug.insert(0, {
+          'cls': det.className,
+          'filter': lightFilter,
+          'error': lastWordError ?? 'unknown',
+          'cropKind': cropKind,
+          'tilt': dbgTilt,
+          'cropW': wordCrop.width,
+          'cropH': wordCrop.height,
+          'cropPng': Uint8List.fromList(img.encodePng(wordCrop)),
+        });
+        if (wordDebug.length > 12) wordDebug.removeLast();
+        return det.copyWith(ocrCrnnText: 'WORD READ FAILED: ${lastWordError ?? "unknown"} [$cropKind ${wordCrop.width}x${wordCrop.height}]');
       }
       final String wordText = word['label'] as String;
       _saveWordDebug(det.className, wordText, wordCrop, word['inputPng'] as Uint8List?);
@@ -1548,6 +1565,9 @@ class ModelManager {
   /// What the whole-word reader did for the latest words (newest first, at most 12): the filter, tilt,
   /// crop, grayscale and every turn's vote. The filter debug screen shows it; the same text goes to the log.
   static final List<Map<String, dynamic>> wordDebug = [];
+
+  /// Why the last whole-word read failed (exception text, or the shape problem). Shown instead of a vague message.
+  static String? lastWordError;
 
   /// True when the current task has a light filter that this build knows.
   static bool get hasLightFilter => lightFilter == 'flat' || isNewLightFilter(lightFilter);
