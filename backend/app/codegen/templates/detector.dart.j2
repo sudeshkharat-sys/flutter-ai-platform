@@ -1119,6 +1119,8 @@ class ModelManager {
       img.Image wordCrop = cropped;
       String cropKind = 'cap';
       bool levelFailed = false;   // model wants a levelled word but it could not be levelled
+      double? dbgTilt;            // debug: tilt estimated from the picture
+      double? dbgTurnedTo;        // debug: safe tilt the word was turned to (null = not turned)
       String levelNote = '';
 {% if ocr_use_charonly_detector %}
       if (_charOnlyLoaded) {
@@ -1149,6 +1151,7 @@ class ModelManager {
           final lx2 = (bx + bw).clamp(lx1 + 1, source.width), ly2 = (by + bh).clamp(ly1 + 1, source.height);
           final plainWord = img.copyCrop(source, x: lx1, y: ly1, width: lx2 - lx1, height: ly2 - ly1);
           var tilt = LineNormalizer.estimateWordTilt(plainWord);
+          dbgTilt = tilt;
           var leveled = LineNormalizer.levelWordCrop(source, lx1, ly1, lx2, ly2, tilt);
           var turnedFirst = false;
           // Nearly vertical word (tilt over 35): turn the crop 90 degrees first, then only a small
@@ -1188,12 +1191,14 @@ class ModelManager {
             tiltNow = LineNormalizer.estimateWordTilt(
                 img.copyCrop(source, x: sx1, y: sy1, width: sx2 - sx1, height: sy2 - sy1));
           }
+          dbgTilt ??= tiltNow;
           final safeTarget = LineNormalizer.safeTargetAngle(tiltNow, _wordSafeBands);
           if (safeTarget != null) {
             levelBase ??= LineNormalizer.levelWordCrop(source, sx1, sy1, sx2, sy2, tiltNow);
             if (levelBase != null) {
               wordCrop = LineNormalizer.tiltLevelCrop(levelBase, safeTarget);
               cropKind = 'word box turned to safe tilt ${safeTarget.toStringAsFixed(0)}deg';
+              dbgTurnedTo = safeTarget;
               levelFailed = false;
             }
           }
@@ -1222,6 +1227,31 @@ class ModelManager {
           ' [$cropKind crop ${wordCrop.width}x${wordCrop.height}, ${_wordColorAware ? "colour" : "plain"} gray]'
           ' turns: ${word['votes']}'
           '${levelFailed ? " NOT levelled: $levelNote" : ""}';
+      wordDebug.insert(0, {
+        'cls': det.className,
+        'filter': lightFilter,
+        'read': wordText,
+        'conf': word['confidence'],
+        'second': word['second'],
+        'secondConf': word['secondConfidence'],
+        'cropKind': cropKind,
+        'tilt': dbgTilt,
+        'turnedTo': dbgTurnedTo,
+        'safeBands': List<int>.from(_wordSafeBands),
+        'levelModel': _wordLevel,
+        'gray': _wordColorAware ? 'colour-boosted grayscale' : 'plain grayscale',
+        'cropW': wordCrop.width,
+        'cropH': wordCrop.height,
+        'votes': word['votes'].toString(),
+        'levelNote': levelFailed ? levelNote : '',
+        'readFrom': 'original picture (the light filter is only for the detector)',
+        'cropPng': Uint8List.fromList(img.encodePng(wordCrop)),
+        'inputPng': word['inputPng'],
+      });
+      if (wordDebug.length > 12) wordDebug.removeLast();
+      debugPrint('[OCR][WORD][DEBUG] filter=$lightFilter tilt=${dbgTilt?.toStringAsFixed(1)} '
+          'safeBands=$_wordSafeBands turnedTo=${dbgTurnedTo?.toStringAsFixed(0)} crop=$cropKind '
+          '${wordCrop.width}x${wordCrop.height} ${_wordColorAware ? "colour" : "plain"} gray turns=${word['votes']} read=$wordText');
       if (target.isEmpty) {
         return det.copyWith(ocrText: wordText, ocrCrnnText: wordDetail);
       }
@@ -1514,6 +1544,10 @@ class ModelManager {
   /// Light filter of the current task (set from the task's builder setting): 'none', 'flat', or one of
   /// the 8 new fixes (see light_filters.dart) with or without the _bw (black and white) ending.
   static String lightFilter = 'none';
+
+  /// What the whole-word reader did for the latest words (newest first, at most 12): the filter, tilt,
+  /// crop, grayscale and every turn's vote. The filter debug screen shows it; the same text goes to the log.
+  static final List<Map<String, dynamic>> wordDebug = [];
 
   /// True when the current task has a light filter that this build knows.
   static bool get hasLightFilter => lightFilter == 'flat' || isNewLightFilter(lightFilter);

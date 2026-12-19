@@ -970,12 +970,11 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
     if (field === 'lightFilter') {
       // An already-saved profile keeps its own copy of every task for each code (the review table).
       // Without this the new filter only changed the default block, and the build kept the old filter.
-      // Same task = same model, same old filter, same mandatory/ignored classes, same instruction (when the
+      // Same task = same model, same mandatory/ignored classes, same instruction (when the
       // default has one). The 'class' field is NOT compared: a multi-class task stores it differently.
       const key = (a) => [...(a || [])].sort().join(',');
       const sameTask = (t) =>
         t.modelId === before.modelId &&
-        (t.lightFilter || 'none') === (before.lightFilter || 'none') &&
         (!before.instruction || (t.instruction || '') === before.instruction) &&
         key(t.mandatoryClasses) === key(before.mandatoryClasses) &&
         key(t.ignoredClasses) === key(before.ignoredClasses);
@@ -2348,16 +2347,13 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                   onChange={(e) => handleUpdateRowAI(rowIndex, aiIdx, 'instruction', e.target.value)}
                                   placeholder="e.g. Check front left..."
                                 />
-                                <select style={{ ...miniSelectStyle, width: '100%', marginTop: 4 }} value={ai.lightFilter || 'none'}
-                                  onChange={(e) => handleUpdateRowAI(rowIndex, aiIdx, 'lightFilter', e.target.value)}>
-                                  <option value="none">Light filter: none</option>
-                                  <option value="flat">Light filter: flat</option>
-                                  {LIGHT_FILTER_GROUPS.map(group => (
-                                    <optgroup key={group.label} label={group.label}>
-                                      {group.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                                    </optgroup>
-                                  ))}
-                                </select>
+                                {/* The light filter is set once per task in "Task Images & Filters" (same as the image),
+                                    so it is only shown here; a click opens that popup. */}
+                                <button type="button" onClick={() => setShowTaskImages(true)}
+                                  title="Set the light filter for this task (all VINs that use it) in Task Images & Filters"
+                                  style={{ ...miniSelectStyle, width: '100%', marginTop: 4, textAlign: 'left', cursor: 'pointer' }}>
+                                  Light filter: <b>{ai.lightFilter || 'none'}</b> (change for the whole task)
+                                </button>
                               </div>
                               <div style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                 <label

@@ -28,6 +28,7 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
   List<DetectionResult> _beforeDets = [];
   List<DetectionResult> _afterDets = [];
   double _aspect = 1.0; // width / height of the picture
+  List<Map<String, dynamic>> _words = []; // what the word reader did on the filtered run (newest first)
   double _detThr = 0.5; // detector threshold being tested
 {% if classifier_enabled %}  double _clsThr = 0.5; // classifier minimum confidence being tested
 {% endif %}  bool _running = false;
@@ -79,7 +80,9 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
 {% if classifier_enabled %}    ModelManager.setClassifierMinConf(_clsThr);
     ModelManager.setClassifierMargin(_margin);
 {% endif %}    setState(() => _running = true);
+    ModelManager.wordDebug.clear();
     final before = await ModelManager().predictWithoutFilter(widget.image);
+    ModelManager.wordDebug.clear();
     final after = await ModelManager().predictImage(widget.image); // this one uses the task's filter
 {% if classifier_enabled %}    // what the classifier sees: the best box of every classified class, and every label's percentage
     final List<Map<String, dynamic>> cls = [];
@@ -92,8 +95,10 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
       final r = await ModelManager().debugClassify(e.value, widget.image);
       if (r != null) cls.add({'className': e.key, 'crop': r['crop'], 'probs': r['probs']});
     }
-{% endif %}    if (!mounted) return;
+{% endif %}    final words = List<Map<String, dynamic>>.from(ModelManager.wordDebug);
+    if (!mounted) return;
     setState(() {
+      _words = words;
       _beforeDets = before;
       _afterDets = after;
 {% if classifier_enabled %}      _cls = cls;
@@ -135,6 +140,53 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
     ]);
   }
 {% endif %}
+
+  /// What the whole-word reader did: filter, tilt, safe-band turn, crop, grayscale, turns, the pictures.
+  Widget _wordPanel() {
+    if (_words.isEmpty) return const SizedBox();
+    String deg(Object? v) => v == null ? 'not found' : '${(v as num).toStringAsFixed(1)} deg';
+    final panels = <Widget>[];
+    for (final w in _words) {
+      final notes = <String>[
+        'Read: ${w['read']}  ${_pct((w['conf'] as num).toDouble())}  (next: ${w['second']} ${_pct((w['secondConf'] as num).toDouble())})',
+        'Filter on the picture: ${w['filter']}   |   word reader looks at: ${w['readFrom']}',
+        'Tilt found in the picture: ${deg(w['tilt'])}',
+        'Model trained levelled: ${w['levelModel'] == true ? 'yes' : 'no'}   |   safe tilt bands: ${(w['safeBands'] as List).isEmpty ? 'not in the model file' : (w['safeBands'] as List).join(', ')}',
+        'Turned to safe tilt: ${w['turnedTo'] == null ? 'no' : deg(w['turnedTo'])}',
+        'Crop: ${w['cropKind']}  ${w['cropW']}x${w['cropH']} px  ->  model input 256x32',
+        'Grayscale: ${w['gray']}',
+        'Turns tried: ${w['votes']}',
+        if ((w['levelNote'] as String).isNotEmpty) 'NOT levelled: ${w['levelNote']}',
+      ];
+      panels.add(Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(color: const Color(0xFF1A1A24), borderRadius: BorderRadius.circular(8)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${w['cls']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+          const SizedBox(height: 4),
+          for (final n in notes) Text(n, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          const SizedBox(height: 6),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Column(children: [
+              const Text('crop read', style: TextStyle(color: Colors.white54, fontSize: 10)),
+              Image.memory(w['cropPng'] as Uint8List, fit: BoxFit.contain, height: 60),
+            ])),
+            if (w['inputPng'] != null)
+              Expanded(child: Column(children: [
+                const Text('what the model got', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                Image.memory(w['inputPng'] as Uint8List, fit: BoxFit.contain, height: 60, filterQuality: FilterQuality.none),
+              ])),
+          ]),
+        ]),
+      ));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 14),
+      const Text('Word reader check', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+      ...panels,
+    ]);
+  }
 
   /// "Max_reg 94%"  or, when the region classifier ran, "Max_reg 94%  ->  locked 81%".
   String _line(DetectionResult d) {
@@ -317,7 +369,8 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
                         ],
                       ),
 {% if classifier_enabled %}                      _classifierPanel(),
-{% endif %}                      const SizedBox(height: 14),
+{% endif %}                      _wordPanel(),
+                      const SizedBox(height: 14),
                       const Text('Change per class (before -> after)',
                           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
                       const SizedBox(height: 4),
