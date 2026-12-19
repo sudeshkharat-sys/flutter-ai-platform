@@ -389,6 +389,9 @@ class ModelManager {
   // true = the model was trained with "Level the word" (value_meta.json level_word): the word is
   // turned level before reading, the same way as in training.
   bool _wordLevel = false;
+  // Tilt bands where Petrol and Diesel both had enough training photos (value_meta.json
+  // tilt_report). A word tilted outside them is turned to the nearest one before reading.
+  List<int> _wordSafeBands = [];
   // true = the model was trained on word boxes (value_meta.json word_box_crops): it must only be
   // given the word box, never the whole cap.
   bool _wordBoxModel = false;
@@ -407,6 +410,8 @@ class ModelManager {
           final meta = jsonDecode(await rootBundle.loadString(metaPath)) as Map<String, dynamic>;
           _wordColorAware = meta['plain_gray'] != true;
           _wordLevel = meta['level_word'] == true;
+          final tiltReport = meta['tilt_report'];
+          _wordSafeBands = LineNormalizer.safeTiltBands(tiltReport is Map ? tiltReport['counts'] : null);
           _wordBoxModel = meta['word_box_crops'] == true;
         } catch (e) {
           debugPrint('[OCR][WORD] no usable meta ($e) -- assuming a colour-boosted (older) model');
@@ -1167,6 +1172,30 @@ class ModelManager {
             levelNote = tilt == null
                 ? 'no tilt found (too little text or no direction)'
                 : 'tilt ${tilt.toStringAsFixed(0)}deg cannot be levelled (limit 35)';
+          }
+        }
+        // Safe tilt: if the word's tilt is in a band where Petrol and Diesel did NOT both have
+        // enough training photos, level it and turn it to the nearest band where they did.
+        if (_wordSafeBands.isNotEmpty) {
+          final sx1 = bx.clamp(0, source.width - 2), sy1 = by.clamp(0, source.height - 2);
+          final sx2 = (bx + bw).clamp(sx1 + 1, source.width), sy2 = (by + bh).clamp(sy1 + 1, source.height);
+          img.Image? levelBase;
+          double? tiltNow;
+          if (cropKind.contains('levelled')) {
+            tiltNow = 0.0;                      // already level
+            levelBase = wordCrop;
+          } else {
+            tiltNow = LineNormalizer.estimateWordTilt(
+                img.copyCrop(source, x: sx1, y: sy1, width: sx2 - sx1, height: sy2 - sy1));
+          }
+          final safeTarget = LineNormalizer.safeTargetAngle(tiltNow, _wordSafeBands);
+          if (safeTarget != null) {
+            levelBase ??= LineNormalizer.levelWordCrop(source, sx1, sy1, sx2, sy2, tiltNow);
+            if (levelBase != null) {
+              wordCrop = LineNormalizer.tiltLevelCrop(levelBase, safeTarget);
+              cropKind = 'word box turned to safe tilt ${safeTarget.toStringAsFixed(0)}deg';
+              levelFailed = false;
+            }
           }
         }
       }

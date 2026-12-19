@@ -327,6 +327,68 @@ class LineNormalizer {
     return out;
   }
 
+  /// Tilt bands (10 degrees each, -40..40) where EVERY word has enough training photos.
+  /// [counts] is value_meta.json -> tilt_report -> counts (word -> photos per band). Same rule
+  /// as ai-vision's `_safe_tilt_bands`.
+  static List<int> safeTiltBands(Object? counts) {
+    if (counts is! Map || counts.length < 2) return [];
+    final lists = <List<num>>[];
+    for (final v in counts.values) {
+      if (v is! List) return [];
+      lists.add(v.map<num>((e) => (e as num)).toList());
+    }
+    final nBands = lists.first.length;
+    final safe = <int>[];
+    for (var b = 0; b < nBands; b++) {
+      var ok = true;
+      for (final c in lists) {
+        final biggest = c.reduce((a, d) => a > d ? a : d);
+        final need = math.max(5.0, 0.1 * biggest);
+        if (c[b] < need) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) safe.add(b);
+    }
+    return safe;
+  }
+
+  /// Null when [tilt] is unknown or already inside a safe band (leave the word as it is).
+  /// Otherwise the middle angle of the nearest safe band: where to turn the word to.
+  static double? safeTargetAngle(double? tilt, List<int> safeBands) {
+    if (tilt == null || safeBands.isEmpty) return null;
+    final t = tilt.clamp(-39.999, 39.999).toDouble();
+    final band = ((t + 40) / 10).floor();
+    if (safeBands.contains(band)) return null;
+    double? best;
+    for (final b in safeBands) {
+      final center = -40 + (b + 0.5) * 10;
+      if (best == null || (center - tilt).abs() < (best - tilt).abs()) best = center;
+    }
+    return best;
+  }
+
+  /// Takes a LEVEL word crop and tilts it to [target] degrees (positive = clockwise on the
+  /// screen, the same sign as [estimateWordTilt]). Same size as the input.
+  static img.Image tiltLevelCrop(img.Image level, double target) {
+    final w = level.width, h = level.height;
+    final a = -target * math.pi / 180;           // same as OpenCV rotating by -target
+    final ca = math.cos(a), sa = math.sin(a);
+    final out = img.Image(width: w, height: h);
+    final maxX = w - 1, maxY = h - 1;
+    for (var v = 0; v < h; v++) {
+      for (var u = 0; u < w; u++) {
+        final du = u - w / 2.0, dv = v - h / 2.0;
+        final sx = (ca * du - sa * dv + w / 2.0).clamp(0.0, maxX.toDouble());
+        final sy = (sa * du + ca * dv + h / 2.0).clamp(0.0, maxY.toDouble());
+        final p = level.getPixel(sx.round().clamp(0, maxX), sy.round().clamp(0, maxY));
+        out.setPixelRgb(u, v, p.r.toInt(), p.g.toInt(), p.b.toInt());
+      }
+    }
+    return out;
+  }
+
   /// Otsu's method: the threshold that minimizes intra-class variance
   /// between the two pixel populations it splits.
   static int _otsuThreshold(img.Image src) {
