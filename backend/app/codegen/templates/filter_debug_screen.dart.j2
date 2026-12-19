@@ -172,6 +172,7 @@ class _FilterDebugScreenState extends State<FilterDebugScreen> {
         'Crop: ${w['cropKind']}  ${w['cropW']}x${w['cropH']} px  ->  model input 256x32',
         'Grayscale: ${w['gray']}',
         'Turns tried: ${w['votes']}',
+        if (w['mlPlain'] != null) 'ML Kit reads:  as detected (tilted) = "${w['mlPlain']}"   |   levelled = "${w['mlLevel']}"   |   levelled + upside down = "${w['mlLevel180']}"',
         if ((w['levelNote'] as String).isNotEmpty) 'NOT levelled: ${w['levelNote']}',
       ];
       panels.add(Container(
