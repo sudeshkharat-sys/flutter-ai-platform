@@ -507,6 +507,12 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     // locked): a different label, or an unsure ('uncertain') answer, both fail. Classifier
     // not run for the class (classifierLabel == null) stays passing.
     if (mandatory.values.any((r) => r != null && r.classifierLabel != null && r.isClassifierPass != true)) return false;
+{% if ocr_enabled %}
+    // Detecting the plate is not the whole check: the word read inside it (Petrol / Diesel ...) must
+    // match the target word. isOcrMatch is null when the class has no target word (read and record
+    // only), which stays passing. Same rule as the photo inspection screen.
+    if (mandatory.values.any((r) => r != null && r.isOcrMatch == false)) return false;
+{% endif %}
     return true;
   }
 
@@ -2864,6 +2870,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                                   if (detectedFail.isNotEmpty) return 'Wrong part detected: ${detectedFail.join(', ')}';
                                   final missing = _mandatoryClassResults.values.where((r) => r == null).length;
                                   if (missing > 0) return missing == 1 ? '1 part not found' : '$missing parts not found';
+{% if ocr_enabled %}
+                                  if (_mandatoryClassResults.values.any((r) => r != null && r.isOcrMatch == false)) return 'Word does not match';
+{% endif %}
                                   return 'Check failed';
                                 }(),
                                 style: TextStyle(
@@ -2905,6 +2914,28 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                                       const Text('NOT FOUND',
                                           style: TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold)),
                                     ]),
+{% if ocr_enabled %}
+                                    // Word read inside this class (e.g. the plate): what was read, and whether it
+                                    // matched the target word. Same wording as the photo inspection screen.
+                                    if (detected && entry.value!.ocrText != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(left: 24, top: 2),
+                                        child: Text(
+                                          entry.value!.ocrText!.isEmpty
+                                              ? 'WORD: (nothing read)'
+                                              : 'WORD: ${entry.value!.ocrText}'
+                                                '${entry.value!.isOcrMatch == true ? '  OK' : entry.value!.isOcrMatch == false ? '  NOT OK' : ''}',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            fontFamily: 'monospace',
+                                            color: entry.value!.isOcrMatch == false || entry.value!.ocrText!.isEmpty
+                                                ? Colors.orangeAccent
+                                                : Colors.greenAccent,
+                                          ),
+                                        ),
+                                      ),
+{% endif %}
                                     // Region classifier answer (e.g. locked 97%), when this class has one.
                                     if (detected && clsLabel != null)
                                       Padding(
