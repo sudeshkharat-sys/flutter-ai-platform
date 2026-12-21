@@ -2728,6 +2728,22 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                           ),
                         ),
                       ),
+                    // Which light filter the current task uses (same chip as the photo screen and the
+                    // simultaneous layout; shown in every build, so testers always know).
+                    if (_capturedImageBytes == null && _isCameraInitialized)
+                      Positioned(
+                        top: 56,
+                        left: 80,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: ModelManager.hasLightFilter ? const Color(0xCC1B8E3E) : Colors.black54,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text('Filter: ${ModelManager.lightFilter}{% if debug_filter %}  (DEBUG){% endif %}',
+                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
                     if (_isLoadingModel && _capturedImageBytes == null)
                       Container(
                         color: Colors.black45,
@@ -5532,6 +5548,22 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                               ],
                             ),
                           ),
+                        ),
+                      ),
+                    // Which light filter the current task uses (same chip as the photo screen and the
+                    // simultaneous layout; shown in every build, so testers always know).
+                    if (_capturedImageBytes == null && _isCameraInitialized)
+                      Positioned(
+                        top: 56,
+                        left: 80,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: ModelManager.hasLightFilter ? const Color(0xCC1B8E3E) : Colors.black54,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text('Filter: ${ModelManager.lightFilter}{% if debug_filter %}  (DEBUG){% endif %}',
+                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
                         ),
                       ),
                     if (_isLoadingModel && _capturedImageBytes == null)
