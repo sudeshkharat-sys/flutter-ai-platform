@@ -1846,6 +1846,7 @@ class ModelManager {
   // The last filtered picture, kept so the screen and the saved photo can show it without filtering twice.
   static img.Image? _filteredSource;
   static Uint8List? _filteredJpg;
+  static img.Image? _filteredImage;   // the same filtered picture, not encoded (for OCR and the classifier)
 
   /// The task's light filter applied to [oriented], as JPEG bytes. null when the task has no light filter.
   /// The inspection screens show and save THIS picture (with the boxes), so what the model saw is what the
@@ -1853,16 +1854,25 @@ class ModelManager {
   static Uint8List? filteredJpgFor(img.Image oriented) {
     if (!hasLightFilter) return null;
     if (identical(_filteredSource, oriented) && _filteredJpg != null) return _filteredJpg;
-    final jpg = Uint8List.fromList(img.encodeJpg(applyFlatFilter(oriented), quality: 92));
+    final filtered = applyFlatFilter(oriented);
+    final jpg = Uint8List.fromList(img.encodeJpg(filtered, quality: 92));
     _filteredSource = oriented;
     _filteredJpg = jpg;
+    _filteredImage = filtered;
     return jpg;
   }
 
-  /// Should the region classifier look at the FILTERED picture? Keep false unless the classifier was TRAINED on
-  /// pictures made with the same light filter (e.g. a POC camera dataset). If it was trained on normal pictures,
-  /// filtered input makes it worse. Training and the app must see the same kind of picture.
-  static const bool classifierOnFiltered = false;
+  /// The task's light filter applied to [oriented], as a picture (the same one [filteredJpgFor] makes, kept
+  /// so it is filtered only once). null when the task has no light filter. When a task has a light filter,
+  /// EVERY step looks at this picture: the detector, the word / character reading (OCR) and the region
+  /// classifier. The original picture is not used for inspection.
+  static img.Image? filteredImageFor(img.Image oriented) {
+    if (filteredJpgFor(oriented) == null) return null;
+    return _filteredImage;
+  }
+
+  // (The region classifier and the OCR now always look at the same FILTERED picture as the detector when the
+  // task has a light filter -- the filter set in the builder is used for every step, never the original.)
 
   /// Filter debug app only: detect on the ORIGINAL picture (light filter switched off for this call).
   Future<List<DetectionResult>> predictWithoutFilter(img.Image orientedImage) async {
@@ -2072,16 +2082,14 @@ class ModelManager {
     // slower encode (and much larger byte array to copy into the isolate)
     // buys nothing. Callers normally pass orientedPngBytes so this fallback
     // rarely runs at all.
-    // Light filter: only the picture given to the model is filtered; OCR below keeps the original.
+    // Light filter: the picture given to the model is filtered, and so are OCR and the classifier below.
     final bool useFlat = hasLightFilter;
     final pngBytes = useFlat
         ? filteredJpgFor(orientedImage)!
         : (orientedPngBytes ?? Uint8List.fromList(img.encodeJpg(orientedImage, quality: 92)));
-    // Light filter: the region classifier also looks at the FILTERED picture (the same kind of picture the
-    // dataset was made from); the OCR below keeps the original.
-{% if classifier_enabled %}
-    final img.Image classifierSource = (useFlat && classifierOnFiltered) ? (img.decodeImage(pngBytes) ?? orientedImage) : orientedImage;
-{% endif %}
+    // With a light filter, OCR and the region classifier read the FILTERED picture too (the same one the
+    // detector saw); without one, the oriented original.
+    final img.Image workImage = useFlat ? (filteredImageFor(orientedImage) ?? orientedImage) : orientedImage;
     final detections = await compute(_runInferencePng, {
       'pngBytes': pngBytes,
       'interpreter_address': _interpreter!.address,
@@ -2109,11 +2117,11 @@ class ModelManager {
     for (final det in detections) {
       // Pass every detection, not just this one -- the CRNN path needs the
       // character boxes found inside this region to build its line crops.
-      withOcr.add(await _runOcrOnBbox(det, orientedImage, allDetections: detections{% if ocr_use_charonly_detector %}, charOnlyDetections: charOnlyDetections{% endif %}));
+      withOcr.add(await _runOcrOnBbox(det, workImage, allDetections: detections{% if ocr_use_charonly_detector %}, charOnlyDetections: charOnlyDetections{% endif %}));
     }
-    return {% if classifier_enabled %}await _applyClassifier(withOcr, classifierSource){% else %}withOcr{% endif %};
+    return {% if classifier_enabled %}await _applyClassifier(withOcr, workImage){% else %}withOcr{% endif %};
 {% else %}
-    return {% if classifier_enabled %}await _applyClassifier(detections, classifierSource){% else %}detections{% endif %};
+    return {% if classifier_enabled %}await _applyClassifier(detections, workImage){% else %}detections{% endif %};
 {% endif %}
   }
 
@@ -2267,8 +2275,8 @@ class ModelManager {
     final int decodeMs = sw.elapsedMilliseconds;
     if (image == null) return {'dets': <DetectionResult>[], 'timings': {'decode': decodeMs}};
     // Light filter on every live tick, so the live check sees the same kind of picture as the photo
-    // inspection and the saved picture. The model gets the filtered frame; the region classifier below
-    // keeps the original (same rule as predictImage).
+    // inspection and the saved picture. The detector AND the region classifier below get the filtered frame
+    // (same rule as predictImage: the filter set in the builder is used for every step).
     final String filterName = (args['filter'] as String?) ?? 'none';
     img.Image modelImage = image;
     int filterMs = 0;
@@ -2287,7 +2295,7 @@ class ModelManager {
     final int? clsAddress = args['cls_interpreter_address'] as int?;
     if (clsAddress != null && detections.isNotEmpty) {
       sw.reset();
-      detections = _applyClassifierSync(detections, image, clsAddress);
+      detections = _applyClassifierSync(detections, modelImage, clsAddress);
       classifyMs = sw.elapsedMilliseconds;
     }
 {% endif %}
