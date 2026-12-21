@@ -142,3 +142,30 @@ Problem: flash, brightness and shadows make black parts look gray and gray parts
 
 ## MAI POC Camera app (`mai_poc_camera/`) - analyzed clean, not tested on a phone
 Purpose: make picture datasets. On open: pick a folder or create one (inside `/storage/emulated/0/MAI_POC_Camera/`), then every picture is saved only in that folder as `<folder>_<date>_<time>.jpg`. Red camera icon (`tools/make_icon.py`, icons already generated in `icons/`). Camera screen: shutter, flash OFF by default, lock exposure+focus, undo last picture. Needs "All files access" on Android 11+ (permission_handler). Build like camera_diag: `build_apk.bat` (runs `setup_android.py`: flutter create, permissions, name, icon). Ideas not built yet: zip+share, red guide box like the inspection app, upload to the platform as a dataset.
+
+## Word box + ML Kit: live OCR, light filter rules, timing, merged-model plan (Dec 2026)
+Status: first four points BUILT (untested on a phone except the timing numbers below); the merged model is agreed but NOT built.
+
+### Decisions
+1. **Tasks that read text use the original picture.** If a mandatory class has OCR on, the generator forces `light_filter` to `none` and the builder greys the filter box (note shown). Reason: the filter works on a picture of at most 1024 px on the long side, so small words lose detail for ML Kit. Look at again later (idea: filter the plate area at full resolution, or a Normal / High OCR resolution setting).
+2. **Tasks without OCR keep their filter**, and now the detector AND the region classifier use the filtered picture (photo path and live ticks). Live ticks filter every frame (`filter <ms>` is in the live tick log; cost on a phone not measured yet).
+3. **Live screen reads words like the photo screen:** it now loads the OCR models (`_loadOcrModels`: word-box detector, word model, CRNN, scan target). Before, only the photo screen loaded them, so live read the whole cap with ML Kit and never matched. The word read decides OK / NOT OK (`isOcrMatch == false` fails) and the result panel shows PREDICTED / Truth / OK or NOT OK. Log lines: `WORD BOX DETECTOR: loaded OK`, `word: ocrText=... | ocrMatch=...`, `Timings (ms): {...}`.
+4. **Word match rule (Word box + ML Kit), builder: Auto or Custom** (`wordMatchMode`, `wordTypoPercent`, `wordPartialPercent`, `wordMinLetters` in the class OCR config; Dart `_classWordMatch`, `_matchWordLabel`). Auto = 80% like the word (1 wrong letter in 6) OR a start / end piece of the word (washed-out first / last letter, e.g. PETR, TROL) of at least 4 letters and 65% of the word that fits only ONE target. Mid-word pieces (ETRO) and short pieces (PET) fail. 4-letter targets stay exact.
+5. **ML Kit read speed (same results):** one shared recognizer and temp folder, lossless PNG at level 1, the levelled and upside-down reads run together only when the first read does not match, and the word-box detector is skipped when no OCR class was found.
+
+### Timing seen on a phone (Vivo V2558, 8 cores, 4 TFLite threads, float32 model, filter off)
+- Live tick: detect 3.5 to 4.6 s, of which the TFLite run is 3.5 to 4.1 s. Decode about 30 to 60 ms, prep 170 to 540 ms. So the model itself is the problem (likely a large variant or no speed-up); the filter is not.
+- Capture (OCR build takes a full photo, 720x1280, then runs the detector again): about 3 to 4 s one model after the other. **Running the main detector and the word-box detector at the same time was SLOWER** (each 3.8 to 3.9 s, about 5 s total, they fight for the CPU) - reverted. Do not retry that.
+- Word reading itself: about 0.65 s.
+- Not done: reuse the tick detections at capture. The photo and the live frame have the same shape here (9:16) but are about 1 s apart, so the boxes may not match if the phone moves. Possible opt-in switch: read from the live frame itself (no photo, no second detector run); a still photo may be sharper, so compare on real parts first.
+- Free test: TFLite threads 6 or 8 in the live settings. Bigger fix: a smaller or half-precision model (`convert_model.py` exports float32, `int8=False`).
+
+### Why not YOLO classes Petrol / Diesel as the answer
+YOLO failed to tell the words apart when they are tilted, which is why the setup is: a generic word box + ML Kit reads it (the app levels the crop and also tries it upside down). Keep the word box generic.
+
+### Merged model (agreed, NOT built): one detector instead of two
+- Today: main YOLO + a separate class-agnostic word-box detector (ai-vision "Train Seed (Class-Agnostic)", saved as `seed_char_only_best.pt`; every non-region class collapses into one generic name, region classes become `plate`). It cannot keep CAP / Urea as their own classes.
+- Plan: in ai-vision add an opt-in training option "Merge these classes into one" (e.g. Petrol + Diesel -> `Word`); all other classes keep their names; trained as the normal main model. Files: `backend/app/tasks/training.py` (a merge view next to `_class_agnostic_view`), `backend/app/api/pipeline.py` (`TrainSeedRequest` / `TrainMainRequest`), `frontend/src/components/TrainingPanel.js`. Annotations are not changed, only the training view.
+- App side: builder option "Word box from: separate detector (current) / a class in the main model" + class name (e.g. `Word`); `_wordBoxIn` then looks only at that class inside the CAP box; the second detector is not loaded. Current setups stay the default.
+- Risk: the merged model may find the word box less reliably than the specialist. Accept only after a side-by-side test on about 50 to 100 real caps (both fuels, different tilt and light): box found rate and final correct rate, old vs merged. A bonus: the live tick would already contain the word box.
+- Note: the `plate` class of the old detector is skipped by the app when it looks for the word box, so the merged model does not need it (CAP is the region).
