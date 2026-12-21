@@ -242,13 +242,18 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
                     ignored_classes = [c for c in ignored_classes if c.lower().strip() in model_classes_lower]
 
             ref_img = task.get("referenceImage")
+            # A task that reads text (OCR on one of its mandatory classes) uses the ORIGINAL picture:
+            # the light filter is not applied to it, whatever was saved in the builder (the filter shrinks
+            # the picture, which makes small words harder to read). Will be looked at again later.
+            _ocr_cfg = task.get("classOcrConfig", {}) or {}
+            task_reads_text = any(bool((_ocr_cfg.get(c) or {}).get("ocrEnabled")) for c in (mandatory_classes or []))
             models_manifest.append({
                 "name": task.get("taskName") or task.get("modelName"),
                 "classes": task_classes,
                 "mandatoryClasses": mandatory_classes,
                 "ignoredClasses": ignored_classes,
                 "classOcrConfig": task.get("classOcrConfig", {}) or {},
-                "light_filter": task.get("lightFilter") or "none",
+                "light_filter": "none" if task_reads_text else (task.get("lightFilter") or "none"),
                 "tflite_path": paths.get("tflite", "assets/models/model_0.tflite"),
                 "labels_path": paths.get("labels", "assets/models/labels_0.txt"),
                 "vehicle_code": task.get("vehicleCode"),
