@@ -1413,7 +1413,7 @@ class ModelManager {
         // Normal APK: a short text. Debug APK: the full detail (what ML Kit read on each try, tilt, crop).
         final String shortDetail = foundWord != null
             ? 'Read: $foundWord'
-            : (targets.isEmpty ? 'Read: $readText' : 'Target not found (read: ${readText.isEmpty ? "nothing" : readText})');
+            : (targets.isEmpty ? 'Read: $readText' : 'Target not found (read: ${readText.isEmpty ? "nothing" : readText}, expected: ${targets.join(" / ")})');
         final String shownDetail = {% if debug_filter %}detail{% else %}shortDetail{% endif %};
         if (targets.isEmpty) return det.copyWith(ocrText: readText, ocrCrnnText: shownDetail);
         return det.copyWith(ocrText: readText, isOcrMatch: foundWord != null, ocrCrnnText: shownDetail);
