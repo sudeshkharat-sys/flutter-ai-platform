@@ -168,6 +168,10 @@ const LIGHT_FILTER_GROUPS = [
   { label: 'New fixes (black & white)', options: LIGHT_FIXES.map(([value, label]) => ({ value: `${value}_bw`, label: `${label} - black & white` })) },
 ];
 
+// A task that reads text (OCR on one of its mandatory classes) uses the original picture: no light filter.
+const taskReadsText = (t) =>
+  (t.mandatoryClasses || []).some(c => (t.classOcrConfig || {})[c] && t.classOcrConfig[c].ocrEnabled);
+
 const taskSig = (t) => `${t.modelId}|${t.instruction || ''}|${t.lightFilter || 'none'}|${[...(t.mandatoryClasses || [])].sort().join(',')}|${[...(t.ignoredClasses || [])].sort().join(',')}|${t.class || ''}`;
 let _uidSeq = 0;
 const newUid = () => `t${Date.now().toString(36)}${(_uidSeq++).toString(36)}`;
@@ -2168,7 +2172,9 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                           placeholder="e.g. Please click the rear wheel" 
                         />
                         <label style={{ ...labelStyle, marginTop: 8 }}>Light filter</label>
-                        <select style={{ ...inputStyle, marginBottom: 0 }} value={config.lightFilter || 'none'}
+                        <select style={{ ...inputStyle, marginBottom: 0 }} value={taskReadsText(config) ? 'none' : (config.lightFilter || 'none')}
+                          disabled={taskReadsText(config)}
+                          title={taskReadsText(config) ? 'This task reads text (OCR), so it uses the original picture. No filter.' : ''}
                           onChange={(e) => handleUpdateDefaultAI(idx, 'lightFilter', e.target.value)}>
                           <option value="none">None</option>
                           <option value="flat">Flat (evens out dark / bright patches)</option>
@@ -2178,6 +2184,11 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                             </optgroup>
                           ))}
                         </select>
+                        {taskReadsText(config) && (
+                          <div style={{ fontSize: 10, color: C.muted, marginTop: 4 }}>
+                            Filter is off for tasks that read text (OCR): they use the original picture.
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -2432,7 +2443,9 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                 <button type="button" onClick={() => setShowTaskImages(true)}
                                   title="Set the light filter for this task (all VINs that use it) in Task Images & Filters"
                                   style={{ ...miniSelectStyle, width: '100%', marginTop: 4, textAlign: 'left', cursor: 'pointer' }}>
-                                  Light filter: <b>{ai.lightFilter || 'none'}</b> (change for the whole task)
+                                  {taskReadsText(ai)
+                                    ? <>Light filter: <b>off</b> (reads text: original picture)</>
+                                    : <>Light filter: <b>{ai.lightFilter || 'none'}</b> (change for the whole task)</>}
                                 </button>
                               </div>
                               <div style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -2569,10 +2582,12 @@ function TaskImagesModal({ reviewData, models, onChange, onClose }) {
           className: ai.class || '',
           image: ai.referenceImage || null,
           filter: ai.lightFilter || 'none',
+          readsText: taskReadsText(ai),
           vins: [],
         };
         tasks.push(found);
       }
+      if (taskReadsText(ai)) found.readsText = true;
       if (!found.image && ai.referenceImage) found.image = ai.referenceImage;
       if ((ai.lightFilter || 'none') !== found.filter) found.filter = 'mixed'; // VINs of this task use different filters
       if (!found.vins.includes(row.model_code)) found.vins.push(row.model_code);
@@ -2673,7 +2688,9 @@ function TaskImagesModal({ reviewData, models, onChange, onClose }) {
                   </td>
                   <td style={{ padding: 10 }}>
                     <select
-                      value={t.filter}
+                      value={t.readsText ? 'none' : t.filter}
+                      disabled={t.readsText}
+                      title={t.readsText ? 'This task reads text (OCR), so it uses the original picture. No filter.' : ''}
                       onChange={(e) => setTaskFilter(t.key, e.target.value)}
                       style={{ background: '#2a2b33', color: '#eee', border: '1px solid #8886', borderRadius: 6, padding: '6px 8px', fontSize: 12, maxWidth: 200 }}>
                       {t.filter === 'mixed' && <option value="mixed" disabled>Mixed (differs by VIN)</option>}
