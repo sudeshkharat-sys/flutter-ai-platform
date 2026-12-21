@@ -780,6 +780,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       await _applySavedThreads();
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
       ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
+{% if ocr_enabled %}
+      await _loadOcrModels(task);
+{% endif %}
       if (mounted) {
         setState(() {
           _isLoadingModel = false;
@@ -798,6 +801,45 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       if (mounted) setState(() => _error = "AI Init error: $e");
     }
   }
+
+{% if ocr_enabled %}
+  /// Loads what the word / character reading needs: the same models the photo inspection screen loads (the
+  /// word-box detector, the whole-word model, the trained OCR model) and the scanned code used as a target.
+  /// Without this, the live screen would read the WHOLE class crop (e.g. the whole cap) with ML Kit instead
+  /// of the word box inside it, and the word would never match.
+  Future<void> _loadOcrModels(dynamic task) async {
+    ModelManager().setScanTruthValue(widget.vin);
+{% if ocr_uses_word %}
+    await ModelManager().loadWordModel(
+      '{{ ocr_word_tflite | default("", true) }}',
+      '{{ ocr_word_labels | default("", true) }}',
+      metaPath: {% if ocr_word_meta %}'{{ ocr_word_meta }}'{% else %}null{% endif %},
+    );
+    _addLog(ModelManager().isWordModelLoaded
+        ? "WORD READER: ready (${ModelManager().wordInfo})"
+        : "WORD READER: FAILED TO LOAD -- ${ModelManager().wordLoadError ?? 'unknown error'}");
+{% endif %}
+{% if ocr_uses_crnn %}
+    await ModelManager().loadOcrModel(
+      '{{ ocr_class_recognizer_tflite | default("", true) }}',
+      '{{ ocr_class_recognizer_charset | default("", true) }}',
+      metaPath: {% if ocr_class_recognizer_meta %}'{{ ocr_class_recognizer_meta }}'{% else %}null{% endif %},
+    );
+    _addLog(ModelManager().isOcrModelLoaded
+        ? "OCR CLASSIFIER: loaded OK"
+        : "OCR CLASSIFIER: FAILED TO LOAD -- ${ModelManager().ocrLoadError ?? 'unknown error'}");
+{% endif %}
+{% if ocr_use_charonly_detector %}
+    await ModelManager().loadCharOnlyDetector(
+      '{{ ocr_charonly_tflite | default("", true) }}',
+      '{{ ocr_charonly_labels | default("", true) }}',
+    );
+    _addLog(ModelManager().isCharOnlyLoaded
+        ? "WORD BOX DETECTOR: loaded OK"
+        : "WORD BOX DETECTOR: NOT LOADED -- words cannot be found inside the class box");
+{% endif %}
+  }
+{% endif %}
 
   // ---- Tap to focus ----
   // Tap on the camera preview = focus and set exposure on that spot.
@@ -1175,6 +1217,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       await _applySavedThreads();
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
       ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
+{% if ocr_enabled %}
+      await _loadOcrModels(task);
+{% endif %}
       if (mounted) {
         setState(() {
           _isLoadingModel = false;
@@ -1743,6 +1788,11 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
             ? (matches.toList()..sort((a, b) => b.confidence.compareTo(a.confidence))).first
             : null;
         _addLog("  [$mc] → ${mandatoryResults[mc]?.className ?? 'NOT FOUND'}");
+{% if ocr_enabled %}
+        if (mandatoryResults[mc] != null) {
+          _addLog("      word: ocrText=${mandatoryResults[mc]?.ocrText} | ocrMatch=${mandatoryResults[mc]?.isOcrMatch} | read=${mandatoryResults[mc]?.ocrCrnnText}");
+        }
+{% endif %}
       }
 
       final Map<String, DetectionResult?> failResults = {};
