@@ -1,4 +1,5 @@
 import io
+import logging
 import json
 import os
 import re
@@ -397,7 +398,8 @@ def download_tflite(model_asset_id: str, db: StateDBConnector = Depends(get_db_c
         data = buffer.getvalue()
     except Exception as e:
         # a clear JSON error (an unhandled crash reaches the browser only as "Network Error")
-        raise HTTPException(status_code=500, detail=f"Could not make the zip: {e}")
+        logging.getLogger(__name__).error("Could not make the zip: %s", e)
+        raise HTTPException(status_code=500, detail="Could not make the zip")
 
     return Response(
         content=data,

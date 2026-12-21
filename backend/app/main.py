@@ -1,6 +1,8 @@
+import logging
+import os
 import sys
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from app.api import models_router, apps_router, export_router, master_router
@@ -78,7 +80,16 @@ async def lifespan(app: FastAPI):
 
     yield
 
-app = FastAPI(title="Flutter AI Studio", version="1.0.0", lifespan=lifespan)
+# VAPT: API docs (/docs, /openapi.json) are off unless ENABLE_API_DOCS=true
+_docs_on = os.environ.get("ENABLE_API_DOCS", "false").lower() == "true"
+app = FastAPI(
+    title="Flutter AI Studio",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs_on else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if _docs_on else None,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -130,8 +141,13 @@ def _mount_spa(application: FastAPI) -> None:
 
     @application.get("/{full_path:path}", include_in_schema=False)
     async def _spa_fallback(full_path: str):
-        candidate = build_dir / full_path
-        if candidate.exists() and candidate.is_file():
+        # API docs paths must be a real 404 when docs are off
+        if full_path.strip("/").lower() in {"docs", "redoc", "openapi.json"} and not _docs_on:
+            raise HTTPException(status_code=404, detail="Not Found")
+        # VAPT path traversal guard: "/%2fetc%2fpasswd" must not leave the build folder.
+        # Only serve a real file if it is still inside the build folder.
+        candidate = (build_dir / full_path).resolve()
+        if candidate.is_relative_to(build_dir.resolve()) and candidate.is_file():
             return FileResponse(str(candidate))
         return FileResponse(str(build_dir / "index.html"))
 

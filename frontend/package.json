@@ -20,7 +20,7 @@
   },
   "scripts": {
     "start": "cross-env PORT=3001 react-scripts start",
-    "build": "react-scripts build"
+    "build": "cross-env GENERATE_SOURCEMAP=false react-scripts build"
   },
   "browserslist": {
     "production": [
