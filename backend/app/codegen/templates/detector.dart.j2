@@ -101,6 +101,22 @@ class ModelManager {
 {% endif %}{% endfor %}{% endfor %}
   };
 
+  /// Word match settings for the 'Word box + ML Kit' engine, per class: [typo %, partial %, min letters].
+  ///  * typo %: how much like the target word the read must be (80 = 1 wrong letter in 6).
+  ///  * partial %: a read that is only the START or END of the target (a washed-out first / last letter,
+  ///    e.g. PETR or TROL for PETROL) passes when it is at least this much of the word (0 = off) ...
+  ///  * min letters: ... and at least this many letters. It must also fit only ONE target word.
+  /// 'Auto' in the builder = 80 / 65 / 4. 'Custom' = the numbers typed in the builder.
+  static const Map<String, List<int>> _classWordMatch = {
+{% set seen_wm = namespace(keys=[]) %}{% for task in models_manifest %}{% for cls, cfg in (task.classOcrConfig or {}).items() %}{% if cfg.ocrEnabled and cls not in seen_wm.keys %}{% set seen_wm.keys = seen_wm.keys + [cls] %}
+{% if cfg.wordMatchMode == 'custom' %}
+    '{{ cls }}': [{{ (cfg.wordTypoPercent if (cfg.wordTypoPercent is defined and cfg.wordTypoPercent is not none and cfg.wordTypoPercent != '') else 80) | int }}, {{ (cfg.wordPartialPercent if (cfg.wordPartialPercent is defined and cfg.wordPartialPercent is not none and cfg.wordPartialPercent != '') else 65) | int }}, {{ (cfg.wordMinLetters if (cfg.wordMinLetters is defined and cfg.wordMinLetters is not none and cfg.wordMinLetters != '') else 4) | int }}],
+{% else %}
+    '{{ cls }}': [80, 65, 4],
+{% endif %}
+{% endif %}{% endfor %}{% endfor %}
+  };
+
   /// Classes configured to check their OCR read against whatever code was
   /// scanned to reach this inspection (the VIN/engine-serial/Chakan VIN from
   /// the Scan Type step), instead of one fixed _classOcrTargets string --
@@ -357,6 +373,12 @@ class ModelManager {
   /// What Google ML Kit reads on a word crop (second reader next to the whole-word model). The crop is enlarged
   /// (at least 96 px high) and given a white border first. Returns the text in upper case, '(nothing)' or
   /// '(error: ...)'. ML Kit finds the text direction itself, so a tilted or upside-down word is still read.
+  // Speed: one ML Kit recognizer and one temp folder are kept for all word reads. Making a new recognizer
+  // for every read loaded the ML Kit text model again each time. Same pictures, same results.
+  static TextRecognizer? _wordRecognizer;
+  static Directory? _wordTempDir;
+  static int _wordReadCounter = 0;
+
   static Future<String> _mlkitReadWord(img.Image crop) async {
     try {
       var big = crop;
@@ -365,19 +387,23 @@ class ModelManager {
       final canvas = img.Image(width: big.width + 2 * pad, height: big.height + 2 * pad);
       img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
       img.compositeImage(canvas, big, dstX: pad, dstY: pad);
-      final dir = await Directory.systemTemp.createTemp('mlk');
+      _wordTempDir ??= await Directory.systemTemp.createTemp('mlk');
+      // each read has its own file name, so reads running together do not overwrite each other
+      final f = File('${_wordTempDir!.path}/w${_wordReadCounter++}.png');
       try {
-        final f = File('${dir.path}/w.png');
-        await f.writeAsBytes(img.encodePng(canvas));
-        final rec = TextRecognizer(script: TextRecognitionScript.latin);
-        final res = await rec.processImage(InputImage.fromFilePath(f.path));
-        rec.close();
+        // level 1 = quick compression; the picture is the same, lossless
+        await f.writeAsBytes(img.encodePng(canvas, level: 1));
+        _wordRecognizer ??= TextRecognizer(script: TextRecognitionScript.latin);
+        final res = await _wordRecognizer!.processImage(InputImage.fromFilePath(f.path));
         final t = res.text.replaceAll('\n', ' ').trim().toUpperCase();
         return t.isEmpty ? '(nothing)' : t;
       } finally {
-        try { await dir.delete(recursive: true); } catch (_) {}
+        try { await f.delete(); } catch (_) {}
       }
     } catch (e) {
+      // start again with a fresh recognizer next time
+      try { _wordRecognizer?.close(); } catch (_) {}
+      _wordRecognizer = null;
       return '(error: $e)';
     }
   }
@@ -402,17 +428,31 @@ class ModelManager {
 
   /// Which of the model's words ML Kit's text is: the text contains the word, or one word of it is a single
   /// letter off (DIESE -> DIESEL). null = none of them, or two different ones (unclear).
-  static String? _matchWordLabel(String mlText, List<String> labels) {
+  static String? _matchWordLabel(String mlText, List<String> labels,
+      {int typoPercent = 80, int partialPercent = 0, int minLetters = 4}) {
     final cleaned = mlText.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9 ]'), ' ');
     final tokens = cleaned.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    final int typo = typoPercent.clamp(50, 100);
     String? found;
     for (final label in labels) {
       final up = label.toUpperCase();
       var hit = cleaned.contains(up);
       if (!hit) {
         for (final t in tokens) {
-          final maxEdit = (up.length * 0.2).floor();      // 80% like the word: 1 wrong letter in 6, none in 4
+          final maxEdit = (up.length * (100 - typo)) ~/ 100;   // 80%: 1 wrong letter in 6, none in 4
           if ((t.length - up.length).abs() <= maxEdit && _wordEditDistance(t, up) <= maxEdit) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      // A washed-out first or last letter: the read is only the START or END of the word (PETR, TROL).
+      // At least [minLetters] letters and [partialPercent] of the word; the 'only one word fits' rule
+      // below (found != label -> null) keeps it from guessing between two words.
+      if (!hit && partialPercent > 0) {
+        final int needed = math.max(minLetters, (up.length * partialPercent + 99) ~/ 100);
+        for (final t in tokens) {
+          if (t.length >= needed && t.length < up.length && (up.startsWith(t) || up.endsWith(t))) {
             hit = true;
             break;
           }
@@ -1320,15 +1360,29 @@ class ModelManager {
         String foundHow = '';
         String firstText = '';
         final notes = <String>[];
-        for (final e in tries.entries) {
-          final t = await _mlkitReadWord(e.value);
-          notes.add('${e.key}="$t"');
+        final wm = _classWordMatch[det.className] ?? const [80, 65, 4];
+        // Speed: the first read (as detected) alone, because it usually matches. Only if it does not, the
+        // other reads run TOGETHER instead of one after the other. The same reads are judged in the same
+        // order, so the answer is the same, only sooner.
+        final entries = tries.entries.toList();
+        final reads = <String>[];
+        reads.add(await _mlkitReadWord(entries[0].value));
+        bool firstMatched = false;
+        if (targets.isNotEmpty) {
+          firstMatched = _matchWordLabel(reads[0], targets, typoPercent: wm[0], partialPercent: wm[1], minLetters: wm[2]) != null;
+        }
+        if (!firstMatched && targets.isNotEmpty && entries.length > 1) {
+          reads.addAll(await Future.wait(entries.skip(1).map((e) => _mlkitReadWord(e.value))));
+        }
+        for (var i = 0; i < reads.length; i++) {
+          final t = reads[i];
+          notes.add('${entries[i].key}="$t"');
           if (firstText.isEmpty && t != '(nothing)') firstText = t;
           if (targets.isNotEmpty) {
-            final m = _matchWordLabel(t, targets);
+            final m = _matchWordLabel(t, targets, typoPercent: wm[0], partialPercent: wm[1], minLetters: wm[2]);
             if (m != null) {
               foundWord = m;
-              foundHow = e.key;
+              foundHow = entries[i].key;
               break;
             }
           } else {

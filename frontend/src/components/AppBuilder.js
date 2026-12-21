@@ -25,6 +25,78 @@ const classRuleButtonStyle = (active, activeColor) => ({
 });
 
 // Type-to-filter replacement for a plain <select> (long model lists).
+// ── Word match settings for "Word box + ML Kit" ──────────────────────────────
+// Auto (recommended): a read passes when it is 80% like the word (1 wrong letter in 6),
+// or when it is only the START or END of the word (a washed-out first / last letter,
+// like PETR or TROL for PETROL): at least 4 letters and 65% of the word, and it fits only one word.
+// Custom: type your own numbers. The small list shows what each expected word will accept.
+const AUTO_WORD_MATCH = { typo: 80, partial: 65, minLetters: 4 };
+
+function numberOr(value, fallback) {
+  const n = parseInt(value, 10);
+  return Number.isNaN(n) ? fallback : n;
+}
+
+function WordMatchSettings({ cfg, onPatch, small }) {
+  const custom = cfg.wordMatchMode === 'custom';
+  const typo = custom ? numberOr(cfg.wordTypoPercent, AUTO_WORD_MATCH.typo) : AUTO_WORD_MATCH.typo;
+  const partial = custom ? numberOr(cfg.wordPartialPercent, AUTO_WORD_MATCH.partial) : AUTO_WORD_MATCH.partial;
+  const minLetters = custom ? numberOr(cfg.wordMinLetters, AUTO_WORD_MATCH.minLetters) : AUTO_WORD_MATCH.minLetters;
+  const words = (cfg.ocrTargetText || '').split('|').map(w => w.trim()).filter(Boolean);
+  const fontSize = small ? 10 : 11;
+  const box = { padding: small ? '2px 6px' : '3px 8px', fontSize, borderRadius: 4, border: '1px solid #444', background: '#111', color: '#fff' };
+
+  const hint = (word) => {
+    const wrongOk = Math.floor((word.length * (100 - Math.min(Math.max(typo, 50), 100))) / 100);
+    const needed = partial > 0 ? Math.max(minLetters, Math.ceil((word.length * partial) / 100)) : null;
+    const partialText = needed !== null && needed < word.length
+      ? `a start or end piece of ${needed}+ letters (${word.slice(0, needed)}.. / ..${word.slice(word.length - needed)})`
+      : 'no partial read';
+    return `${word.toUpperCase()}: ${wrongOk} wrong letter${wrongOk === 1 ? '' : 's'} OK, ${partialText}`;
+  };
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', width: '100%' }}>
+      <span style={{ fontSize, opacity: 0.8 }}>Word match:</span>
+      <select
+        style={box}
+        title="Auto = recommended numbers. Custom = type your own."
+        value={custom ? 'custom' : 'auto'}
+        onChange={e => onPatch({ wordMatchMode: e.target.value })}
+      >
+        <option value="auto">Auto (recommended)</option>
+        <option value="custom">Custom</option>
+      </select>
+      {custom ? (
+        <>
+          <span style={{ fontSize }}>Like the word %</span>
+          <input type="number" min="50" max="100" style={{ ...box, width: 56 }}
+            title="How much like the expected word the read must be. 80 = 1 wrong letter in 6."
+            value={cfg.wordTypoPercent ?? AUTO_WORD_MATCH.typo}
+            onChange={e => onPatch({ wordTypoPercent: e.target.value })} />
+          <span style={{ fontSize }}>Start/end piece %</span>
+          <input type="number" min="0" max="100" style={{ ...box, width: 56 }}
+            title="A read that is only the start or end of the word (washed-out first or last letter) passes at this share of the word. 0 = off."
+            value={cfg.wordPartialPercent ?? AUTO_WORD_MATCH.partial}
+            onChange={e => onPatch({ wordPartialPercent: e.target.value })} />
+          <span style={{ fontSize }}>Min letters</span>
+          <input type="number" min="2" max="12" style={{ ...box, width: 48 }}
+            title="A start/end piece must have at least this many letters."
+            value={cfg.wordMinLetters ?? AUTO_WORD_MATCH.minLetters}
+            onChange={e => onPatch({ wordMinLetters: e.target.value })} />
+        </>
+      ) : (
+        <span style={{ fontSize, opacity: 0.8 }}>{typo}% like the word, start/end piece {partial}% (min {minLetters} letters)</span>
+      )}
+      {words.length > 0 && (
+        <div style={{ width: '100%', fontSize: fontSize - 1, opacity: 0.75, lineHeight: 1.5 }}>
+          {words.map(w => <div key={w}>{hint(w)}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SearchableSelect({ value, options, onChange, placeholder = 'Select...', style }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -2029,6 +2101,9 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                   <option value="contains">Contains</option>
                                                 </select>
                                               )}
+                                              {ocrCfg.ocrEngine === 'wordbox_mlkit' && (ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
+                                                <WordMatchSettings cfg={ocrCfg} onPatch={patch => patchClassClassify(idx, c, patch)} />
+                                              )}
                                             </>
                                           )}
                                         </div>
@@ -2289,6 +2364,9 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                     <option value="exact">Exact only</option>
                                                     <option value="contains">Contains</option>
                                                   </select>
+                                                )}
+                                                {ocrCfg.ocrEngine === 'wordbox_mlkit' && (ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
+                                                  <WordMatchSettings small cfg={ocrCfg} onPatch={patch => patchRowClassClassify(rowIndex, aiIdx, c, patch)} />
                                                 )}
                                               </>
                                             )}
