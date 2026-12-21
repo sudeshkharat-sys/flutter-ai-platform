@@ -2188,6 +2188,9 @@ class ModelManager {
       'inputSize': {{ input_size }},
       'threshold': confidenceThreshold,
       'saveInput': saveNextInput,
+      // The task's light filter. The tick runs in its own isolate, which cannot see the static
+      // [lightFilter], so the name is sent along with the frame.
+      'filter': lightFilter,
 {% if classifier_enabled %}
       'cls_interpreter_address': clsInterp?.address,
 {% endif %}
@@ -2209,9 +2212,20 @@ class ModelManager {
     final image = yuvFrameToImage(args);
     final int decodeMs = sw.elapsedMilliseconds;
     if (image == null) return {'dets': <DetectionResult>[], 'timings': {'decode': decodeMs}};
+    // Light filter on every live tick, so the live check sees the same kind of picture as the photo
+    // inspection and the saved picture. The model gets the filtered frame; the region classifier below
+    // keeps the original (same rule as predictImage).
+    final String filterName = (args['filter'] as String?) ?? 'none';
+    img.Image modelImage = image;
+    int filterMs = 0;
+    if (filterName == 'flat' || isNewLightFilter(filterName)) {
+      sw.reset();
+      modelImage = filterName == 'flat' ? flatFilterExact(image) : applyNewLightFilter(image, filterName);
+      filterMs = sw.elapsedMilliseconds;
+    }
     sw.reset();
     final Map<String, int> stage = {};
-    var detections = _inferOnDecoded(image, args, stage);
+    var detections = _inferOnDecoded(modelImage, args, stage);
     final int detectMs = sw.elapsedMilliseconds;
     int classifyMs = 0;
 {% if classifier_enabled %}
@@ -2226,7 +2240,7 @@ class ModelManager {
     return {
       'dets': detections,
       'savedPath': stage.containsKey('saved') ? _lastSavedInputPath : null,
-      'timings': {'decode': decodeMs, 'detect': detectMs, 'classify': classifyMs, 'w': image.width, 'h': image.height, ...stage},
+      'timings': {'decode': decodeMs, 'filter': filterMs, 'detect': detectMs, 'classify': classifyMs, 'w': image.width, 'h': image.height, ...stage},
     };
   }
 
