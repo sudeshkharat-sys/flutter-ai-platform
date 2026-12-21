@@ -2108,7 +2108,10 @@ class ModelManager {
     // identity of their own (see the field doc on _charOnlyInterpreter), but
     // tend to localize touching/engraved characters tighter than the main
     // per-class detector. Only run when it actually loaded.
-    final charOnlyDetections = (_charOnlyLoaded && _charOnlyInterpreter != null)
+    // Speed: the word-box detector is only needed when a class that is read (OCR) was found. No such class
+    // (e.g. the cap is not in view) = nothing to read, so this whole model run is skipped. Same results.
+    final charOnlyDetections = (_charOnlyLoaded && _charOnlyInterpreter != null &&
+            detections.any((d) => _classOcrTargets.containsKey(d.className)))
         ? await compute(_runInferencePng, {
             'pngBytes': pngBytes,
             'interpreter_address': _charOnlyInterpreter!.address,
@@ -2157,7 +2160,10 @@ class ModelManager {
     decoded = img.bakeOrientation(decoded);
 {% if ocr_use_charonly_detector %}
     final decodedPngBytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 92));
-    final charOnlyDetections = (_charOnlyLoaded && _charOnlyInterpreter != null)
+    // Speed: the word-box detector is only needed when a class that is read (OCR) was found. No such class
+    // (e.g. the cap is not in view) = nothing to read, so this whole model run is skipped. Same results.
+    final charOnlyDetections = (_charOnlyLoaded && _charOnlyInterpreter != null &&
+            detections.any((d) => _classOcrTargets.containsKey(d.className)))
         ? await compute(_runInferencePng, {
             'pngBytes': decodedPngBytes,
             'interpreter_address': _charOnlyInterpreter!.address,
