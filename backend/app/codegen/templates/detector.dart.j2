@@ -2092,48 +2092,34 @@ class ModelManager {
     // With a light filter, OCR and the region classifier read the FILTERED picture too (the same one the
     // detector saw); without one, the oriented original.
     final img.Image workImage = useFlat ? (filteredImageFor(orientedImage) ?? orientedImage) : orientedImage;
-    // Speed: the main detector and the word-box detector are two separate models on the same picture, so they
-    // run AT THE SAME TIME (two background isolates) instead of one after the other. Each model gets exactly
-    // the same picture and settings as before, so the detections are the same; only the waiting is shorter.
     final swImg = Stopwatch()..start();
-    lastImageTimings = <String, int>{'w': orientedImage.width, 'h': orientedImage.height};
-    final Future<List<DetectionResult>> detectorRun = compute(_runInferencePng, {
+    final detections = await compute(_runInferencePng, {
       'pngBytes': pngBytes,
       'interpreter_address': _interpreter!.address,
       'labels': _labels,
       'inputSize': {{ input_size }},
       'threshold': confidenceThreshold,
-    }).then((r) {
-      lastImageTimings['detector'] = swImg.elapsedMilliseconds;
-      return r;
     });
+    lastImageTimings = <String, int>{'detector': swImg.elapsedMilliseconds, 'w': orientedImage.width, 'h': orientedImage.height};
+    swImg.reset();
 {% if ocr_enabled %}
 {% if ocr_use_charonly_detector %}
     // Second, independent detector pass -- its "char"/"plate" boxes have no
     // identity of their own (see the field doc on _charOnlyInterpreter), but
     // tend to localize touching/engraved characters tighter than the main
     // per-class detector. Only run when it actually loaded.
-    final Future<List<DetectionResult>> wordBoxRun = (_charOnlyLoaded && _charOnlyInterpreter != null)
-        ? compute(_runInferencePng, {
+    final charOnlyDetections = (_charOnlyLoaded && _charOnlyInterpreter != null)
+        ? await compute(_runInferencePng, {
             'pngBytes': pngBytes,
             'interpreter_address': _charOnlyInterpreter!.address,
             'labels': _charOnlyLabels,
             'inputSize': {{ ocr_charonly_input_size | default(640) }},
             'threshold': confidenceThreshold,
-          }).then((r) {
-            lastImageTimings['wordbox'] = swImg.elapsedMilliseconds;
-            return r;
           })
-        : Future.value(<DetectionResult>[]);
-{% endif %}
-{% endif %}
-    final detections = await detectorRun;
-{% if ocr_enabled %}
-{% if ocr_use_charonly_detector %}
-    final charOnlyDetections = await wordBoxRun;
-{% endif %}
-    lastImageTimings['detectors_total'] = swImg.elapsedMilliseconds;
+        : <DetectionResult>[];
+    lastImageTimings['wordbox'] = swImg.elapsedMilliseconds;
     swImg.reset();
+{% endif %}
     final List<DetectionResult> withOcr = [];
     for (final det in detections) {
       // Pass every detection, not just this one -- the CRNN path needs the
