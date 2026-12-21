@@ -1767,6 +1767,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
               ? await ModelManager().predictImage(orientedImage, orientedPngBytes: blurCheck.orientedPngBytes)
               : await ModelManager().predictBytes(bytes));
 
+      _addLog("Timings (ms): ${ModelManager().lastImageTimings}${live && !timedOut ? ' (live frame, no new inference)' : ''}");
       // Light filter: show and save the FILTERED picture (not the original), so what the model saw is what the user sees.
       final Uint8List? filteredJpg = orientedImage != null ? ModelManager.filteredJpgFor(orientedImage) : null;
       if (filteredJpg != null && mounted) setState(() => _capturedImageBytes = filteredJpg);
@@ -2965,26 +2966,75 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                                           style: TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold)),
                                     ]),
 {% if ocr_enabled %}
-                                    // Word read inside this class (e.g. the plate): what was read, and whether it
-                                    // matched the target word. Same wording as the photo inspection screen.
+                                    // Word read inside this class (e.g. the plate), laid out like the photo inspection
+                                    // screen: what was PREDICTED, the Truth it is checked against, and the OK / NOT OK line.
                                     if (detected && entry.value!.ocrText != null)
-                                      Padding(
-                                        padding: const EdgeInsets.only(left: 24, top: 2),
-                                        child: Text(
-                                          entry.value!.ocrText!.isEmpty
-                                              ? 'WORD: (nothing read)'
-                                              : 'WORD: ${entry.value!.ocrText}'
-                                                '${entry.value!.isOcrMatch == true ? '  OK' : entry.value!.isOcrMatch == false ? '  NOT OK' : ''}',
-                                          style: TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.bold,
-                                            fontFamily: 'monospace',
-                                            color: entry.value!.isOcrMatch == false || entry.value!.ocrText!.isEmpty
-                                                ? Colors.orangeAccent
-                                                : Colors.greenAccent,
-                                          ),
-                                        ),
-                                      ),
+                                      Builder(builder: (context) {
+                                        final ocrCfg = (currentTask['classOcrConfig'] as Map<String, dynamic>? ?? {})[entry.key] as Map<String, dynamic>?;
+                                        final String truth = (ocrCfg?['ocrTruthSource'] == 'scan')
+                                            ? widget.vin
+                                            : (ocrCfg?['ocrTargetText'] as String? ?? '');
+                                        final String read = entry.value!.ocrText!;
+                                        final bool? match = entry.value!.isOcrMatch;
+                                        final String? detail = entry.value!.ocrCrnnText;
+                                        return Padding(
+                                          padding: const EdgeInsets.only(left: 24, top: 2),
+                                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                            Container(
+                                              width: double.infinity,
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black.withOpacity(0.55),
+                                                borderRadius: BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                read.isEmpty ? 'PREDICTED: (nothing read)' : 'PREDICTED: $read',
+                                                style: TextStyle(
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontFamily: 'monospace',
+                                                  letterSpacing: 1.2,
+                                                  color: read.isEmpty ? Colors.orangeAccent : Colors.amberAccent,
+                                                ),
+                                              ),
+                                            ),
+                                            if (truth.isNotEmpty)
+                                              Padding(
+                                                padding: const EdgeInsets.only(top: 3),
+                                                child: Text('Truth: $truth',
+                                                    style: const TextStyle(color: Colors.white70, fontSize: 12, fontFamily: 'monospace')),
+                                              ),
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 3),
+                                              child: Row(children: [
+                                                Icon(
+                                                  match == true ? Icons.check : Icons.warning_amber,
+                                                  size: 13,
+                                                  color: match == true ? Colors.greenAccent : Colors.orangeAccent,
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Expanded(
+                                                  child: Text(
+                                                    match == null
+                                                        ? 'OCR: Not read'
+                                                        : (match ? 'OK -- matches truth value' : 'NOT OK -- does not match truth value'),
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: match == true ? Colors.greenAccent : Colors.orangeAccent,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ]),
+                                            ),
+                                            if (detail != null && detail.isNotEmpty)
+                                              Padding(
+                                                padding: const EdgeInsets.only(top: 2),
+                                                child: Text(detail, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                                              ),
+                                          ]),
+                                        );
+                                      }),
 {% endif %}
                                     // Region classifier answer (e.g. locked 97%), when this class has one.
                                     if (detected && clsLabel != null)
