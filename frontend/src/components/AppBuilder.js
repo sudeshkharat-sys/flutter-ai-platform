@@ -37,6 +37,26 @@ function numberOr(value, fallback) {
   return Number.isNaN(n) ? fallback : n;
 }
 
+// Which classes of the model are the word inside this region (e.g. the word on a fuel cap). Only their
+// place is used: ML Kit reads what is written. Nothing picked = automatic (Petrol / Diesel / Word).
+function WordClassPicker({ classes, cfg, onPatch, small }) {
+  const chosen = cfg.wordClasses || [];
+  const fontSize = small ? 10 : 11;
+  const toggle = name => onPatch({ wordClasses: chosen.includes(name) ? chosen.filter(n => n !== name) : [...chosen, name] });
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize, color: '#f0a500' }}>
+      Word classes inside:
+      {classes.map(name => (
+        <label key={name} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, cursor: 'pointer' }}>
+          <input type="checkbox" checked={chosen.includes(name)} onChange={() => toggle(name)} />
+          {name}
+        </label>
+      ))}
+      {chosen.length === 0 && <span style={{ color: '#aaa' }}>(none picked = automatic)</span>}
+    </span>
+  );
+}
+
 function WordMatchSettings({ cfg, onPatch, small }) {
   const custom = cfg.wordMatchMode === 'custom';
   const typo = custom ? numberOr(cfg.wordTypoPercent, AUTO_WORD_MATCH.typo) : AUTO_WORD_MATCH.typo;
@@ -2108,6 +2128,9 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                               {ocrCfg.ocrEngine === 'wordbox_mlkit' && (ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
                                                 <WordMatchSettings cfg={ocrCfg} onPatch={patch => patchClassClassify(idx, c, patch)} />
                                               )}
+                                              {ocrCfg.ocrEngine === 'wordbox_mlkit' && (
+                                                <WordClassPicker classes={modelClasses.filter(n => n !== c)} cfg={ocrCfg} onPatch={patch => patchClassClassify(idx, c, patch)} />
+                                              )}
                                             </>
                                           )}
                                         </div>
@@ -2378,6 +2401,9 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                 )}
                                                 {ocrCfg.ocrEngine === 'wordbox_mlkit' && (ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
                                                   <WordMatchSettings small cfg={ocrCfg} onPatch={patch => patchRowClassClassify(rowIndex, aiIdx, c, patch)} />
+                                                )}
+                                                {ocrCfg.ocrEngine === 'wordbox_mlkit' && (
+                                                  <WordClassPicker small classes={mc.filter(n => n !== c)} cfg={ocrCfg} onPatch={patch => patchRowClassClassify(rowIndex, aiIdx, c, patch)} />
                                                 )}
                                               </>
                                             )}

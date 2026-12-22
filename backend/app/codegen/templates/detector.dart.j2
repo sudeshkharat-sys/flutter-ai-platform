@@ -121,6 +121,14 @@ class ModelManager {
 {% endif %}{% endfor %}{% endfor %}
   };
 
+  /// 'Word box + ML Kit': the main-model classes picked in the builder as the word inside this class
+  /// (lower case). Empty = automatic (separate word-box detector, else Petrol / Diesel / Word).
+  static const Map<String, List<String>> _classWordBoxClasses = {
+{% set seen_wc = namespace(keys=[]) %}{% for task in models_manifest %}{% for cls, cfg in (task.classOcrConfig or {}).items() %}{% if cfg.ocrEnabled and cls not in seen_wc.keys %}{% set seen_wc.keys = seen_wc.keys + [cls] %}
+    '{{ cls }}': [{% for w in (cfg.wordClasses or []) %}'{{ w | lower | replace("\\", "\\\\") | replace("'", "\\'") | replace("$", "\\$") }}', {% endfor %}],
+{% endif %}{% endfor %}{% endfor %}
+  };
+
   /// Classes configured to check their OCR read against whatever code was
   /// scanned to reach this inspection (the VIN/engine-serial/Chakan VIN from
   /// the Scan Type step), instead of one fixed _classOcrTargets string --
@@ -1273,8 +1281,15 @@ class ModelManager {
       String levelNote = '';
       DetectionResult? wordBox;
       bool separateDetector = false;
+      // Word classes picked in the builder come first: any of them inside this region is the word box.
+      final chosen = mlOnly ? (_classWordBoxClasses[det.className] ?? const <String>[]) : const <String>[];
+      if (chosen.isNotEmpty) {
+        wordBox = _wordBoxIn(det, allDetections
+            .where((d) => !identical(d, det) && chosen.contains(d.className.toLowerCase()))
+            .toList());
+      }
 {% if ocr_use_charonly_detector %}
-      if (_charOnlyLoaded) {
+      if (chosen.isEmpty && _charOnlyLoaded) {
         separateDetector = true;
         wordBox = _wordBoxIn(det, charOnlyDetections);
         if (wordBox == null) {
@@ -1287,7 +1302,7 @@ class ModelManager {
 {% endif %}
       // No separate word-box detector: use the main model's own word box (Petrol / Diesel) inside this
       // region. None found = read the whole crop, as before.
-      if (!separateDetector && mlOnly) {
+      if (chosen.isEmpty && !separateDetector && mlOnly) {
         final others = allDetections.where((d) => !identical(d, det) && _isWordClass(d.className)).toList();
         wordBox = _wordBoxIn(det, others) ?? (_isWordClass(det.className) ? det : null);
       }
