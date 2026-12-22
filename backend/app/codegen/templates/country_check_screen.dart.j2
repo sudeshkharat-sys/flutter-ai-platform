@@ -78,19 +78,43 @@ class _CountryCheckScreenState extends State<CountryCheckScreen> {
 
   static String _norm(String s) => s.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 
-  /// Contains-match that tolerates one OCR slip (e.g. INDONES1A) for keywords of 6+ chars.
+  /// Contains-match. Keywords of 6+ chars may also be read about 70% right (blur / flash):
+  /// INDONESIA allows 2 wrong or missing letters.
   static bool _matches(String haystack, String keyword) {
     final k = _norm(keyword);
     if (k.isEmpty) return false;
     if (haystack.contains(k)) return true;
     if (k.length < 6) return false;
-    for (int i = 0; i + k.length - 1 <= haystack.length; i++) {
-      for (final len in [k.length - 1, k.length, k.length + 1]) {
-        if (i + len > haystack.length) continue;
-        if (_editDistance(haystack.substring(i, i + len), k) <= 1) return true;
+    final int slips = k.length * 30 ~/ 100;
+    for (int i = 0; i < haystack.length; i++) {
+      for (int len = k.length - slips; len <= k.length + slips; len++) {
+        if (i + len > haystack.length) break;
+        if (_editDistance(haystack.substring(i, i + len), k) <= slips) return true;
       }
     }
     return false;
+  }
+
+  /// A word that is only the start or end of the keyword (INDO, NESIA), at least 4 letters.
+  static bool _isPiece(String text, String keyword) {
+    final k = _norm(keyword);
+    if (k.length < 6) return false;
+    return text.split(RegExp(r'[^A-Za-z0-9]+')).map(_norm)
+        .any((w) => w.length >= 4 && (k.startsWith(w) || k.endsWith(w)));
+  }
+
+  /// The rule keyword the read text names, or '__else__'. A keyword found exactly wins over a
+  /// loose match of another one.
+  String _findCountry(String text) {
+    final hay = _norm(text);
+    final keys = _rules.map((r) => (r['keyword'] ?? '').toString()).toList();
+    for (final k in keys) {
+      if (_norm(k).isNotEmpty && hay.contains(_norm(k))) return k;
+    }
+    for (final k in keys) {
+      if (_matches(hay, k) || _isPiece(text, k)) return k;
+    }
+    return '__else__';
   }
 
   static int _editDistance(String a, String b) {
@@ -117,10 +141,7 @@ class _CountryCheckScreenState extends State<CountryCheckScreen> {
       String match = '__else__';
       if (reader == 'mlkit') {
         text = await readStickerText(f.path);
-        final hay = _norm(text);
-        for (final r in _rules) {
-          if (_matches(hay, (r['keyword'] ?? '').toString())) { match = (r['keyword'] ?? '').toString(); break; }
-        }
+        match = _findCountry(text);
       } else {
         // YOLO / OCR: run the detector on the photo.
         final bytes = await File(f.path).readAsBytes();
@@ -150,10 +171,7 @@ class _CountryCheckScreenState extends State<CountryCheckScreen> {
             }
           }
           text = reads.join(' | ');
-          final hay = _norm(text);
-          for (final r in _rules) {
-            if (_matches(hay, (r['keyword'] ?? '').toString())) { match = (r['keyword'] ?? '').toString(); break; }
-          }
+          match = _findCountry(text);
         }
       }
       try { await File(f.path).delete(); } catch (_) {}
