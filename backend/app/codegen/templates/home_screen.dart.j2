@@ -2,6 +2,9 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:drift/drift.dart' as drift;
@@ -30,6 +33,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<dynamic> _tasks = [];
   String? _country; // Country Variants branch chosen for this scan
+  Map<String, dynamic>? _countryCheck; // saved with the inspection as its first task
   Set<String> _liveTasks = {}; // tasks set to live video in Settings
   Map<int, dynamic> _taskResults = {}; // Index -> DetectionResult
   bool _loading = true;
@@ -176,8 +180,12 @@ class _HomeScreenState extends State<HomeScreen> {
         if (!mounted) return;
         String? country;
         try {
-          country = await Navigator.push<String>(
+          final res = await Navigator.push<Map<String, dynamic>>(
             context, MaterialPageRoute(builder: (_) => CountryCheckScreen(decision: decision!)));
+          if (res != null) {
+            country = res['country'] as String?;
+            _countryCheck = await _buildCountryCheck(res);
+          }
         } catch (e) {
           debugPrint('Country check failed: $e');
           country = '__else__'; // never leave the operator on a blank screen
@@ -245,6 +253,45 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// The country check as a task record: what was decided, what was read, and the photo.
+  Future<Map<String, dynamic>> _buildCountryCheck(Map<String, dynamic> res) async {
+    final String country = (res['country'] as String?) ?? '__else__';
+    var read = (res['read'] as String? ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (read.length > 80) read = '${read.substring(0, 80)}...';
+    final String name = country == '__else__' ? 'Other / standard' : country;
+    final String how = res['manual'] == true ? ' (picked by user)' : '';
+    final String? photo = res['photo'] as String?;
+    return {
+      'className': '$name$how - read: ${read.isEmpty ? "nothing" : read}',
+      'imagePath': photo == null ? null : await _saveCountryPhoto(photo),
+    };
+  }
+
+  /// Copies the sticker photo next to the inspection photos (Pictures/MAI/...), or into the
+  /// app's own folder if that is not allowed. Returns the temporary path if both fail.
+  Future<String> _saveCountryPhoto(String tempPath) async {
+    String safe(String s) => s.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final vin = safe(widget.vin ?? 'MANUAL_SCAN');
+    final fileName = 'Country_check_${vin}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    try {
+      if (!await Permission.manageExternalStorage.isGranted) await Permission.storage.request();
+      final dir = Directory('/storage/emulated/0/Pictures/MAI/${safe('{{ app_name }}')}/Inspections/$vin/Country_check');
+      await dir.create(recursive: true);
+      return (await File(tempPath).copy('${dir.path}/$fileName')).path;
+    } catch (e) {
+      debugPrint('Country photo: public save failed: $e');
+    }
+    try {
+      final appDir = await getApplicationSupportDirectory();
+      final dir = Directory('${appDir.path}/country_photos');
+      await dir.create(recursive: true);
+      return (await File(tempPath).copy('${dir.path}/$fileName')).path;
+    } catch (e) {
+      debugPrint('Country photo: save failed: $e');
+      return tempPath;
+    }
+  }
+
   void _submitInspection() async {
     if (_submitting) return;
     if (_taskResults.length < _tasks.length) {
@@ -279,6 +326,18 @@ class _HomeScreenState extends State<HomeScreen> {
       vin: widget.vin ?? 'UNKNOWN',
       modelCode: widget.modelCode ?? 'UNKNOWN',
     ));
+
+    // Country check first, so it is listed (and sent) above the other tasks.
+    if (_countryCheck != null) {
+      await db.saveTaskResult(TaskResultsCompanion.insert(
+        inspectionId: inspectionId,
+        taskName: 'Country check',
+        className: _countryCheck!['className'] as String,
+        confidence: 0.0,
+        success: true,
+        imagePath: drift.Value(_countryCheck!['imagePath'] as String?),
+      ));
+    }
 
     for (int i = 0; i < _tasks.length; i++) {
       final task = _tasks[i];
@@ -708,6 +767,20 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+
+          // Country check: shown above the tasks
+          if (!_loading && _countryCheck != null)
+            Card(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: ListTile(
+                leading: _countryCheck!['imagePath'] == null
+                    ? const Icon(Icons.public)
+                    : Image.file(File(_countryCheck!['imagePath'] as String), width: 48, height: 48, fit: BoxFit.cover),
+                title: const Text('Country check', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(_countryCheck!['className'] as String, maxLines: 2, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.check_circle, color: Colors.green),
+              ),
+            ),
 
           // Task List
           Expanded(

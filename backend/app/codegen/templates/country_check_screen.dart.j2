@@ -21,8 +21,9 @@ import '../services/camera_prefs.dart';
 /// Country Variants decision-maker: the operator photographs the sticker that
 /// names the country, ML Kit reads every word in the photo, and the first rule
 /// whose keyword appears in the text decides which class-rule changes apply.
-/// Pops with the matched keyword, or '__else__' when nothing matched (or
-/// the operator picked "Other"). Pops null if cancelled.
+/// Pops {country, photo, read, manual}: country is the matched keyword or '__else__'
+/// (nothing matched, or "Other" picked); photo is the sticker picture (null if none was
+/// taken). Pops null if cancelled.
 class CountryCheckScreen extends StatefulWidget {
   final Map<String, dynamic> decision;
   const CountryCheckScreen({super.key, required this.decision});
@@ -36,6 +37,8 @@ class _CountryCheckScreenState extends State<CountryCheckScreen> {
   bool _busy = false;
   String? _readText;
   String? _selected; // label or '__else__'
+  String? _photoPath; // sticker picture, kept so it can be saved with the inspection
+  String? _detected; // what the reader found, before any manual change
   String? _error;
 
   List<Map<String, dynamic>> get _rules =>
@@ -174,8 +177,7 @@ class _CountryCheckScreenState extends State<CountryCheckScreen> {
           match = _findCountry(text);
         }
       }
-      try { await File(f.path).delete(); } catch (_) {}
-      if (mounted) setState(() { _readText = text; _selected = match; });
+      if (mounted) setState(() { _photoPath = f.path; _detected = match; _readText = text; _selected = match; });
     } catch (e) {
       if (mounted) setState(() => _error = 'Could not read the sticker: $e');
     } finally {
@@ -240,9 +242,11 @@ class _CountryCheckScreenState extends State<CountryCheckScreen> {
                 ]),
                 const SizedBox(height: 12),
                 Row(children: [
-                  Expanded(child: OutlinedButton(onPressed: () => setState(() { _selected = null; _readText = null; }), child: const Text('RETAKE'))),
+                  Expanded(child: OutlinedButton(onPressed: () => setState(() { _selected = null; _readText = null; _photoPath = null; _detected = null; }), child: const Text('RETAKE'))),
                   const SizedBox(width: 10),
-                  Expanded(child: ElevatedButton(onPressed: () => Navigator.pop(context, _selected), child: const Text('CONFIRM'))),
+                  Expanded(child: ElevatedButton(onPressed: () => Navigator.pop(context, <String, dynamic>{
+                    'country': _selected, 'photo': _photoPath, 'read': _readText ?? '', 'manual': _selected != _detected,
+                  }), child: const Text('CONFIRM'))),
                 ]),
               ]),
             ),
