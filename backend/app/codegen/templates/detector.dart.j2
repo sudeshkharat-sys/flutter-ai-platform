@@ -1527,7 +1527,10 @@ class ModelManager {
       final String mlPlain = await _mlkitReadWord(plainWordCrop);
       final String mlLevel = mlText.isNotEmpty ? mlText : await _mlkitReadWord(wordCrop);
       final String mlLevel180 = await _mlkitReadWord(img.copyRotate(wordCrop, angle: 180));
-      final double? boxSigned = (dbgBoxMag == null || dbgTilt == null) ? null : (dbgTilt < 0 ? -dbgBoxMag : dbgBoxMag);
+      // copies: dbgTilt is also written inside levelWord(), so Dart cannot treat it as non-null directly
+      final double? boxMagNow = dbgBoxMag;
+      final double? tiltValue = dbgTilt;
+      final double? boxSigned = (boxMagNow == null || tiltValue == null) ? null : (tiltValue < 0 ? -boxMagNow : boxMagNow);
       mlNote = ' | BOXTILT box=$dbgBoxSize shape=${boxSigned?.toStringAsFixed(0)} pixels=${dbgTilt?.toStringAsFixed(0)}'
           ' | MLKIT as detected="$mlPlain" levelled="$mlLevel" levelled+180="$mlLevel180"';
       debugPrint('[OCR][WORD][MLKIT] tilt=${dbgTilt?.toStringAsFixed(1)} crop=$cropKind plain="$mlPlain" level="$mlLevel" level180="$mlLevel180" wordModel=$wordText');
