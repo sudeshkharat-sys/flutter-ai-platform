@@ -2041,6 +2041,12 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
 
   void _retake() {
     _addLog('Retake');
+    // A retake always gets the full timer and a fresh watch. Watching may already have been switched on
+    // again while the result was shown (app resume), and then _startWatching() would keep the old deadline.
+    _watchDeadline = DateTime.now().add(_watchTimeout);
+    _holdCount = 0;
+    _lastTickFrame = null;
+    _lastTickConfident = [];
     setState(() {
       _capturedImageBytes = null;
       _capturedImageSize = null;
@@ -4951,6 +4957,12 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
 
   void _retake() {
     _addLog('Retake');
+    // A retake always gets the full timer and a fresh watch. Watching may already have been switched on
+    // again while the result was shown (app resume), and then _startWatching() would keep the old deadline.
+    _watchDeadline = DateTime.now().add(_watchTimeout);
+    _holdCount = 0;
+    _lastTickFrame = null;
+    _lastTickConfident = [];
     setState(() {
       _capturedImageBytes = null;
       _capturedImageSize = null;
