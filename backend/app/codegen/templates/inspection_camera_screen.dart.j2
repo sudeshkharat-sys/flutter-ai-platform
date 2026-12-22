@@ -680,6 +680,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
             for (final d in allDetections) ...?d.ocrCharBoxes,
           ]);
 
+      _addLog("Timings (ms): ${ModelManager().lastImageTimings}");
       _addLog("Detections: ${allDetections.length}");
       for (final d in allDetections) {
         _addLog("  ${d.className} ${(d.confidence * 100).toStringAsFixed(1)}%");
@@ -810,6 +811,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         savedImagePath = null;
       }
 
+      if (!mounted) return; // the screen was closed while the photo was being processed
       setState(() {
         _mandatoryClassResults = mandatoryResults;
         _failClasses = failClasses;
@@ -840,6 +842,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       // debug console with the full trace.
       _addLog("ERROR: $e");
       _addLog("  at: ${st.toString().split('\n').take(3).join(' | ')}");
+      if (!mounted) return; // the screen was closed while the photo was being processed
       setState(() => _isAnalyzing = false);
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -2303,6 +2306,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         savedImagePath = null;
       }
 
+      _addLog("Timings (ms): ${ModelManager().lastImageTimings}");
       _addLog("Detections: ${allDetections.length}");
       for (final d in allDetections) {
         _addLog(
@@ -2448,6 +2452,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         savedImagePath = null;
       }
 
+      if (!mounted) return; // the screen was closed while the photo was being processed
       setState(() {
         if (filtered.isNotEmpty) {
           filtered.sort((a, b) => b.confidence.compareTo(a.confidence));
@@ -2496,6 +2501,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       // debug console with the full trace.
       _addLog("ERROR: $e");
       _addLog("  at: ${st.toString().split('\n').take(3).join(' | ')}");
+      if (!mounted) return; // the screen was closed while the photo was being processed
       setState(() => _isAnalyzing = false);
       if (mounted) {
         ScaffoldMessenger.of(context)
