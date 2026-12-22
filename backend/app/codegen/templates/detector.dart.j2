@@ -1290,6 +1290,7 @@ class ModelManager {
         wordBox = _wordBoxIn(det, others) ?? (_isWordClass(det.className) ? det : null);
       }
       final wb = wordBox;
+      void Function()? levelWord;
       if (wb != null) {
         final int bx = (wb.bbox.left * source.width).round();
         final int by = (wb.bbox.top * source.height).round();
@@ -1305,80 +1306,78 @@ class ModelManager {
         wordCrop = img.copyCrop(source, x: wx, y: wy, width: ww, height: wh);
         plainWordCrop = wordCrop;
         cropKind = 'word box';
-        // Model trained with "Level the word": turn the word level first. The tilt is
-        // estimated from the crop (training used the polygon's angle); the box is the
-        // detector's own word box, without margin. If it cannot be levelled, the plain
-        // crop above is read.
-        if (_wordLevel || mlOnly) {
-          final lx1 = bx.clamp(0, source.width - 2), ly1 = by.clamp(0, source.height - 2);
-          final lx2 = (bx + bw).clamp(lx1 + 1, source.width), ly2 = (by + bh).clamp(ly1 + 1, source.height);
-          final plainWord = img.copyCrop(source, x: lx1, y: ly1, width: lx2 - lx1, height: ly2 - ly1);
-          var tilt = LineNormalizer.estimateWordTilt(plainWord);
-          dbgTilt = tilt;
-          var leveled = LineNormalizer.levelWordCrop(source, lx1, ly1, lx2, ly2, tilt);
-          var turnedFirst = false;
-          // Nearly vertical word (tilt over 35): turn the crop 90 degrees first, then only a small
-          // tilt is left to level. The tilt is a line direction, so either 90 turn works; the
-          // word may end up upside down, which the 0/180 reads below cover.
-          if (leveled == null && tilt != null && tilt.abs() > 35) {
-            final sideways = img.copyRotate(plainWord, angle: 90);
-            final tilt2 = LineNormalizer.estimateWordTilt(sideways);
-            final leveled2 = LineNormalizer.levelWordCrop(sideways, 0, 0, sideways.width, sideways.height, tilt2);
-            if (leveled2 != null) {
-              leveled = leveled2;
-              tilt = tilt2;
-              turnedFirst = true;
+        // Levelling is a function so ML Kit only can skip it when the first read already matches.
+        levelWord = () {
+          // Model trained with "Level the word": turn the word level first. The tilt is
+          // estimated from the crop (training used the polygon's angle); the box is the
+          // detector's own word box, without margin. If it cannot be levelled, the plain
+          // crop above is read.
+          if (_wordLevel || mlOnly) {
+            final lx1 = bx.clamp(0, source.width - 2), ly1 = by.clamp(0, source.height - 2);
+            final lx2 = (bx + bw).clamp(lx1 + 1, source.width), ly2 = (by + bh).clamp(ly1 + 1, source.height);
+            final plainWord = img.copyCrop(source, x: lx1, y: ly1, width: lx2 - lx1, height: ly2 - ly1);
+            var tilt = LineNormalizer.estimateWordTilt(plainWord);
+            dbgTilt = tilt;
+            var leveled = LineNormalizer.levelWordCrop(source, lx1, ly1, lx2, ly2, tilt);
+            var turnedFirst = false;
+            // Nearly vertical word (tilt over 35): turn the crop 90 degrees first, then only a small
+            // tilt is left to level. The tilt is a line direction, so either 90 turn works; the
+            // word may end up upside down, which the 0/180 reads below cover.
+            if (leveled == null && tilt != null && tilt.abs() > 35) {
+              final sideways = img.copyRotate(plainWord, angle: 90);
+              final tilt2 = LineNormalizer.estimateWordTilt(sideways);
+              final leveled2 = LineNormalizer.levelWordCrop(sideways, 0, 0, sideways.width, sideways.height, tilt2);
+              if (leveled2 != null) {
+                leveled = leveled2;
+                tilt = tilt2;
+                turnedFirst = true;
+              }
+            }
+            if (leveled != null) {
+              wordCrop = leveled;
+              cropKind = 'word box ${turnedFirst ? "turned 90 + " : ""}levelled ${tilt!.toStringAsFixed(0)}deg';
+            } else {
+              levelFailed = true;
+              levelNote = tilt == null
+                  ? 'no tilt found (too little text or no direction)'
+                  : 'tilt ${tilt.toStringAsFixed(0)}deg cannot be levelled (limit 35)';
             }
           }
-          if (leveled != null) {
-            wordCrop = leveled;
-            cropKind = 'word box ${turnedFirst ? "turned 90 + " : ""}levelled ${tilt!.toStringAsFixed(0)}deg';
-          } else {
-            levelFailed = true;
-            levelNote = tilt == null
-                ? 'no tilt found (too little text or no direction)'
-                : 'tilt ${tilt.toStringAsFixed(0)}deg cannot be levelled (limit 35)';
-          }
-        }
-        // Safe tilt: if the word's tilt is in a band where Petrol and Diesel did NOT both have
-        // enough training photos, level it and turn it to the nearest band where they did.
-        if (_wordSafeBands.isNotEmpty) {
-          final sx1 = bx.clamp(0, source.width - 2), sy1 = by.clamp(0, source.height - 2);
-          final sx2 = (bx + bw).clamp(sx1 + 1, source.width), sy2 = (by + bh).clamp(sy1 + 1, source.height);
-          img.Image? levelBase;
-          double? tiltNow;
-          if (cropKind.contains('levelled')) {
-            tiltNow = 0.0;                      // already level
-            levelBase = wordCrop;
-          } else {
-            tiltNow = LineNormalizer.estimateWordTilt(
-                img.copyCrop(source, x: sx1, y: sy1, width: sx2 - sx1, height: sy2 - sy1));
-          }
-          dbgTilt ??= tiltNow;
-          final safeTarget = LineNormalizer.safeTargetAngle(tiltNow, _wordSafeBands);
-          if (safeTarget != null) {
-            levelBase ??= LineNormalizer.levelWordCrop(source, sx1, sy1, sx2, sy2, tiltNow);
-            if (levelBase != null) {
-              wordCrop = LineNormalizer.tiltLevelCrop(levelBase, safeTarget);
-              cropKind = 'word box turned to safe tilt ${safeTarget.toStringAsFixed(0)}deg';
-              dbgTurnedTo = safeTarget;
-              levelFailed = false;
+          // Safe tilt: if the word's tilt is in a band where Petrol and Diesel did NOT both have
+          // enough training photos, level it and turn it to the nearest band where they did.
+          if (_wordSafeBands.isNotEmpty) {
+            final sx1 = bx.clamp(0, source.width - 2), sy1 = by.clamp(0, source.height - 2);
+            final sx2 = (bx + bw).clamp(sx1 + 1, source.width), sy2 = (by + bh).clamp(sy1 + 1, source.height);
+            img.Image? levelBase;
+            double? tiltNow;
+            if (cropKind.contains('levelled')) {
+              tiltNow = 0.0;                      // already level
+              levelBase = wordCrop;
+            } else {
+              tiltNow = LineNormalizer.estimateWordTilt(
+                  img.copyCrop(source, x: sx1, y: sy1, width: sx2 - sx1, height: sy2 - sy1));
+            }
+            dbgTilt ??= tiltNow;
+            final safeTarget = LineNormalizer.safeTargetAngle(tiltNow, _wordSafeBands);
+            if (safeTarget != null) {
+              levelBase ??= LineNormalizer.levelWordCrop(source, sx1, sy1, sx2, sy2, tiltNow);
+              if (levelBase != null) {
+                wordCrop = LineNormalizer.tiltLevelCrop(levelBase, safeTarget);
+                cropKind = 'word box turned to safe tilt ${safeTarget.toStringAsFixed(0)}deg';
+                dbgTurnedTo = safeTarget;
+                levelFailed = false;
+              }
             }
           }
-        }
+        };
+        // The whole-word model always needs the levelled word; ML Kit only levels later, if needed.
+        if (!mlOnly) levelWord!();
       }
       if (mlOnly) {
         // ML Kit only. Tries, until one gives a word that matches the target: the word box as detected, the
         // levelled word, the levelled word upside down. A known word = the text contains a target word, or is
         // at least 80% like it (one wrong letter in 6). Target empty = just read and record the text.
         final targets = _splitTargets(target).map(_normalizeOcr).where((t) => t.isNotEmpty).toList();
-        final tries = <String, img.Image>{'as detected': plainWordCrop};
-        if (!identical(wordCrop, plainWordCrop)) {
-          tries['levelled'] = wordCrop;
-          tries['levelled+180'] = img.copyRotate(wordCrop, angle: 180);
-        } else {
-          tries['upside down'] = img.copyRotate(plainWordCrop, angle: 180);
-        }
         String? foundWord;
         String foundHow = '';
         String firstText = '';
@@ -1387,14 +1386,21 @@ class ModelManager {
         // Speed: the first read (as detected) alone, because it usually matches. Only if it does not, the
         // other reads run TOGETHER instead of one after the other. The same reads are judged in the same
         // order, so the answer is the same, only sooner.
-        final entries = tries.entries.toList();
+        final entries = <MapEntry<String, img.Image>>[MapEntry('as detected', plainWordCrop)];
         final reads = <String>[];
-        reads.add(await _mlkitReadWord(entries[0].value));
+        reads.add(await _mlkitReadWord(plainWordCrop));
         bool firstMatched = false;
         if (targets.isNotEmpty) {
           firstMatched = _matchWordLabel(reads[0], targets, typoPercent: wm[0], partialPercent: wm[1], minLetters: wm[2]) != null;
         }
-        if (!firstMatched && targets.isNotEmpty && entries.length > 1) {
+        if (!firstMatched && targets.isNotEmpty) {
+          levelWord?.call();     // tilt is worked out only now
+          if (!identical(wordCrop, plainWordCrop)) {
+            entries.add(MapEntry('levelled', wordCrop));
+            entries.add(MapEntry('levelled+180', img.copyRotate(wordCrop, angle: 180)));
+          } else {
+            entries.add(MapEntry('upside down', img.copyRotate(plainWordCrop, angle: 180)));
+          }
           reads.addAll(await Future.wait(entries.skip(1).map((e) => _mlkitReadWord(e.value))));
         }
         for (var i = 0; i < reads.length; i++) {
