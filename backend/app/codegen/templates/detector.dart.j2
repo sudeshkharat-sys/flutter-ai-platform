@@ -469,7 +469,17 @@ class ModelManager {
   }
 
 
-{% if ocr_use_charonly_detector %}
+  /// Is this main-model class a word on the cap (Petrol, Diesel, Word, or one of the expected words)?
+  /// Only its place is used; ML Kit decides which word it is.
+  static bool _isWordClass(String className) {
+    final name = _normalizeOcr(className);
+    final words = <String>{'PETROL', 'DIESEL', 'WORD'};
+    for (final t in _classOcrTargets.values) {
+      words.addAll(_splitTargets(t).map(_normalizeOcr).where((w) => w.length >= 4));
+    }
+    return words.any(name.contains);
+  }
+
   /// Word-box mode (cap -> word): the biggest box of the box-only detector that sits inside
   /// [region] (the cap), skipping the detector's own "plate" (region) class. null = none found.
   /// Own copy (own names) so it exists in whole-word-only apps, where the CRNN block is not built.
@@ -491,7 +501,6 @@ class ModelManager {
     found.sort((a, b) => (b.bbox.width * b.bbox.height).compareTo(a.bbox.width * a.bbox.height));
     return found.first;
   }
-{% endif %}
 
   Interpreter? _wordInterpreter;
   List<String> _wordLabels = [];
@@ -1260,15 +1269,28 @@ class ModelManager {
       double? dbgBoxMag;          // debug: size of the tilt worked out from the box shape (0..90, no direction)
       String dbgBoxSize = '';     // debug: the detector's word box size, e.g. 108x110
       String levelNote = '';
+      DetectionResult? wordBox;
+      bool separateDetector = false;
 {% if ocr_use_charonly_detector %}
       if (_charOnlyLoaded) {
-        final wb = _wordBoxIn(det, charOnlyDetections);
-        if (wb == null) {
+        separateDetector = true;
+        wordBox = _wordBoxIn(det, charOnlyDetections);
+        if (wordBox == null) {
           debugPrint('[OCR][WORD] no word box found inside "${det.className}" -- not read');
           return det.copyWith(
               ocrText: '', isOcrMatch: false,
               ocrCrnnText: 'WORD BOX NOT FOUND inside ${det.className} -- recapture');
         }
+      }
+{% endif %}
+      // No separate word-box detector: use the main model's own word box (Petrol / Diesel) inside this
+      // region. None found = read the whole crop, as before.
+      if (!separateDetector && mlOnly) {
+        final others = allDetections.where((d) => !identical(d, det) && _isWordClass(d.className)).toList();
+        wordBox = _wordBoxIn(det, others) ?? (_isWordClass(det.className) ? det : null);
+      }
+      final wb = wordBox;
+      if (wb != null) {
         final int bx = (wb.bbox.left * source.width).round();
         final int by = (wb.bbox.top * source.height).round();
         final int bw = (wb.bbox.width * source.width).round();
@@ -1345,7 +1367,6 @@ class ModelManager {
           }
         }
       }
-{% endif %}
       if (mlOnly) {
         // ML Kit only. Tries, until one gives a word that matches the target: the word box as detected, the
         // levelled word, the levelled word upside down. A known word = the text contains a target word, or is
