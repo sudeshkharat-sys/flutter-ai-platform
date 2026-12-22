@@ -100,6 +100,12 @@ class LiveInspectionCameraScreen extends StatefulWidget {
 
 class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     with WidgetsBindingObserver {
+  // A capture can still be finishing after the screen was closed; updating it then would crash.
+  @override
+  void setState(VoidCallback fn) {
+    if (mounted) super.setState(fn);
+  }
+
   CameraController? _cameraController;
   bool _isCameraInitialized = false;
   Uint8List? _capturedImageBytes;
@@ -1674,6 +1680,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
           final reads = await ModelManager().readWords(picture, tickDetections);
           final bool matched = reads.any((d) => d.isOcrMatch == true) && !reads.any((d) => d.isOcrMatch == false);
           _addLog('Live frame read (${picture.width}x${picture.height}): ${matched ? "MATCHED" : "not matched -- taking the full photo"} in ${watch.elapsedMilliseconds} ms');
+          for (final d in reads) {
+            if (d.ocrCrnnText != null) _addLog('  live ${d.className} ${(d.confidence * 100).round()}%: ${d.ocrCrnnText}');
+          }
           if (matched) {
             liveBytes = jpeg;
             tickDetections = reads;
@@ -3380,6 +3389,12 @@ class LiveInspectionCameraScreen extends StatefulWidget {
 
 class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     with WidgetsBindingObserver {
+  // A capture can still be finishing after the screen was closed; updating it then would crash.
+  @override
+  void setState(VoidCallback fn) {
+    if (mounted) super.setState(fn);
+  }
+
   CameraController? _cameraController;
   bool _isCameraInitialized = false;
   Uint8List? _capturedImageBytes;
