@@ -287,6 +287,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   // live ticks skip OCR, and the old full-quality capture is what produces
   // OCR text). OCR builds keep the old takePicture() capture.
   static const bool _fastLive = {% if ocr_enabled %}false{% else %}true{% endif %};
+{% if debug_filter and ocr_enabled %}
+  // Debug APK test: read the word from the live frame first; take the full photo only if it does not match.
+  static bool _readFromLiveFrame = false;
+{% endif %}
   bool _isStreaming = false;
   // If the platform camera stream silently never delivers a frame (seen on
   // some devices/OEMs -- the very first startImageStream after a fresh
@@ -1661,6 +1665,22 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       if (_fastLive && frame != null && tickDetections != null) {
         liveBytes = await _frameToJpeg(frame);
       }
+{% if debug_filter and ocr_enabled %}
+      if (_readFromLiveFrame && !timedOut && frame != null && tickDetections != null) {
+        final watch = Stopwatch()..start();
+        final Uint8List? jpeg = await _frameToJpeg(frame);
+        final picture = jpeg == null ? null : img.decodeImage(jpeg);
+        if (picture != null) {
+          final reads = await ModelManager().readWords(picture, tickDetections);
+          final bool matched = reads.any((d) => d.isOcrMatch == true) && !reads.any((d) => d.isOcrMatch == false);
+          _addLog('Live frame read (${picture.width}x${picture.height}): ${matched ? "MATCHED" : "not matched -- taking the full photo"} in ${watch.elapsedMilliseconds} ms');
+          if (matched) {
+            liveBytes = jpeg;
+            tickDetections = reads;
+          }
+        }
+      }
+{% endif %}
       final bool live = liveBytes != null;
       _addLog(live ? '--- Capture live frame ---' : '--- Start Inference ---');
       final Uint8List bytes;
@@ -2648,6 +2668,12 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                           : 'Review and confirm',
                       style: const TextStyle(color: Colors.grey, fontSize: 12),
                     ),
+{% if debug_filter and ocr_enabled %}
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const Text('Read from live frame first (test)', style: TextStyle(color: Colors.black87, fontSize: 12)),
+                      Switch(value: _readFromLiveFrame, onChanged: (v) => setState(() => _readFromLiveFrame = v)),
+                    ]),
+{% endif %}
                     if (_capturedImageBytes == null && _watchActive)
                       Text(
                         'Auto-capturing in ${_watchSecondsLeft()}s if not found sooner',

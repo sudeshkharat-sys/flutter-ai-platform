@@ -2183,6 +2183,29 @@ class ModelManager {
 {% endif %}
   }
 
+{% if ocr_enabled %}
+  /// Reads the words of detections that are already known (a live frame), without running the main
+  /// detector again. [image] must be the same upright frame the detections were made on.
+  Future<List<DetectionResult>> readWords(img.Image image, List<DetectionResult> detections) async {
+{% if ocr_use_charonly_detector %}
+    final charOnlyDetections = (_charOnlyLoaded && _charOnlyInterpreter != null)
+        ? await compute(_runInferencePng, {
+            'pngBytes': Uint8List.fromList(img.encodeJpg(image, quality: 92)),
+            'interpreter_address': _charOnlyInterpreter!.address,
+            'labels': _charOnlyLabels,
+            'inputSize': {{ ocr_charonly_input_size | default(640) }},
+            'threshold': confidenceThreshold,
+          })
+        : <DetectionResult>[];
+{% endif %}
+    final List<DetectionResult> withOcr = [];
+    for (final det in detections) {
+      withOcr.add(await _runOcrOnBbox(det, image, allDetections: detections{% if ocr_use_charonly_detector %}, charOnlyDetections: charOnlyDetections{% endif %}));
+    }
+    return withOcr;
+  }
+{% endif %}
+
   /// Fallback path: accepts raw JPEG bytes when a pre-decoded image is not
   /// available. Decodes + EXIF-corrects internally before inference.
   Future<List<DetectionResult>> predictBytes(Uint8List bytes) async {
