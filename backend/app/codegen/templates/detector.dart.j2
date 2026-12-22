@@ -64,8 +64,10 @@ class ModelManager {
 {% endif %}
 
   bool get isLoaded => _isLoaded;
+{% if ocr_use_charonly_detector %}
   /// True when the word-box detector (the 'data agnostic' box-only model) is loaded.
   bool get isCharOnlyLoaded => _charOnlyLoaded;
+{% endif %}
 
   int get labelsCount => _labels.length;
 
