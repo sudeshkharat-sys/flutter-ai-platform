@@ -4,6 +4,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
+{% if debug_filter %}
+import 'dart:isolate';
+{% endif %}
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,7 +35,84 @@ class _LetterboxResult {
   const _LetterboxResult(this.buffer, this.padX, this.padY, this.unpadW, this.unpadH);
 }
 
+{% if debug_filter %}
+/// Debug APK test: one long-lived background worker that owns the GPU. The interpreter is created and run
+/// only inside it, so the screen and camera are not blocked while the GPU works. Some phones may still
+/// refuse (the GPU wants the very same thread); the caller then goes back to the CPU.
+class _GpuWorker {
+  final SendPort _send;
+  final Isolate _isolate;
+  _GpuWorker._(this._send, this._isolate);
+
+  static Future<_GpuWorker> start(Uint8List model) async {
+    final reply = ReceivePort();
+    final isolate = await Isolate.spawn(
+        _gpuWorkerMain, <Object>[reply.sendPort, TransferableTypedData.fromList([model])]);
+    try {
+      final first = await reply.first.timeout(const Duration(seconds: 20));
+      if (first is SendPort) return _GpuWorker._(first, isolate);
+      throw Exception('$first');
+    } catch (_) {
+      reply.close();
+      isolate.kill();
+      rethrow;
+    }
+  }
+
+  Future<Object?> run(Function run, Map<String, dynamic> args) async {
+    final reply = ReceivePort();
+    try {
+      _send.send(<Object>[run, args, reply.sendPort]);
+      final res = await reply.first.timeout(const Duration(seconds: 15)) as List;
+      if (res[0] != true) throw Exception(res[1]);
+      return res[1];
+    } finally {
+      reply.close();
+    }
+  }
+
+  void close() => _send.send(null); // the worker frees the GPU and ends after the runs already queued
+}
+
+void _gpuWorkerMain(List<Object> init) {
+  final SendPort reply = init[0] as SendPort;
+  late final Interpreter interpreter;
+  late final GpuDelegateV2 delegate;
+  try {
+    final model = (init[1] as TransferableTypedData).materialize().asUint8List();
+    delegate = GpuDelegateV2(options: GpuDelegateOptionsV2(isPrecisionLossAllowed: false));
+    interpreter = Interpreter.fromBuffer(model, options: InterpreterOptions()..addDelegate(delegate));
+  } catch (e) {
+    reply.send('$e');
+    return;
+  }
+  final inbox = ReceivePort();
+  inbox.listen((message) {
+    if (message == null) {
+      interpreter.close();
+      delegate.delete();
+      inbox.close();
+      return;
+    }
+    final request = message as List;
+    final Function run = request[0] as Function;
+    final args = Map<String, dynamic>.from(request[1] as Map);
+    args['interpreter_address'] = interpreter.address;
+    final SendPort answer = request[2] as SendPort;
+    try {
+      answer.send(<Object?>[true, run(args)]);
+    } catch (e) {
+      answer.send(<Object?>[false, '$e']);
+    }
+  });
+  reply.send(inbox.sendPort);
+}
+{% endif %}
+
 class ModelManager {
+{% if debug_filter %}
+  _GpuWorker? _gpuWorker;
+{% endif %}
   static final ModelManager _instance = ModelManager._internal();
   factory ModelManager() => _instance;
   ModelManager._internal();
@@ -2014,6 +2094,37 @@ class ModelManager {
     }
   }
 
+{% if debug_filter %}
+  /// Runs one main-detector inference: on the GPU worker when the GPU is on, else on a CPU isolate.
+  /// Any GPU failure goes back to the CPU (whose interpreter is always loaded).
+  Future<R> _detect<R>(R Function(Map<String, dynamic>) run, Map<String, dynamic> args) async {
+    final worker = _gpuWorker;
+    if (gpuActive && worker != null) {
+      try {
+        if (!_gpuProven) await _markGpuTrying(true);
+        final result = await worker.run(run, args) as R;
+        if (!_gpuProven) {
+          _gpuProven = true;
+          await _markGpuTrying(false);
+        }
+        return result;
+      } catch (e) {
+        gpuNote = 'GPU worker failed while running ($e) -- using CPU';
+        debugPrint(gpuNote);
+        _gpuFailed = true;
+        await _markGpuTrying(false);
+        _closeGpu();
+      }
+    }
+    return compute(run, args);
+  }
+
+  void _closeGpu() {
+    _gpuWorker?.close();
+    _gpuWorker = null;
+    gpuActive = false;
+  }
+{% else %}
   /// Runs one main-detector inference. CPU: on a background isolate, as always. GPU: the GPU delegate
   /// only works on the thread that created it, so it runs right here.
   Future<R> _detect<R>(R Function(Map<String, dynamic>) run, Map<String, dynamic> args) async {
@@ -2039,6 +2150,8 @@ class ModelManager {
     }
     return compute(run, args);
   }
+
+{% endif %}
 
   /// CPU-only interpreter options (no GPU/NNAPI delegate).
   static InterpreterOptions _cpuOptions() => InterpreterOptions()..threads = effectiveThreads();
@@ -2081,6 +2194,30 @@ class ModelManager {
     // Force CPU inference on all devices for consistent results.
     // GpuDelegateV2 silently produces wrong output on many mid/low-range
     // Android GPUs — all class predictions flip — so we avoid it entirely.
+{% if debug_filter %}
+    _closeGpu();
+    try {
+      _interpreter = await Interpreter.fromAsset(modelPath, options: _cpuOptions());
+    } catch (e) {
+      debugPrint('Error loading model: $e');
+      return;
+    }
+    if (wantGpu) {
+      gpuNote = '';
+      try {
+        if (!_gpuProven) await _markGpuTrying(true);
+        final data = await rootBundle.load(modelPath);
+        _gpuWorker = await _GpuWorker.start(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+        gpuActive = true;
+        gpuNote = '(background worker)';
+      } catch (e) {
+        gpuNote = 'GPU worker could not load the model ($e) -- using CPU';
+        debugPrint(gpuNote);
+        _gpuFailed = true;
+        await _markGpuTrying(false);
+      }
+    }
+{% else %}
     gpuActive = false;
     if (wantGpu) {
       gpuNote = '';
@@ -2105,6 +2242,8 @@ class ModelManager {
       return;
     }
     }
+
+{% endif %}
 
     _currentModelPath = modelPath;
     _currentLabelsPath = labelsPath;
@@ -2132,6 +2271,9 @@ class ModelManager {
 {% endif %}
 
   void dispose() {
+{% if debug_filter %}
+    _closeGpu();
+{% endif %}
     _interpreter?.close();
     _isLoaded = false;
 {% if classifier_enabled %}
