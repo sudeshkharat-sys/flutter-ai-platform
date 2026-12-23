@@ -389,6 +389,12 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
   // A small ring shows where you tapped for a moment.
   final ValueNotifier<Offset?> _focusRing = ValueNotifier<Offset?>(null);
 
+  Widget _cameraArea(bool wide, Widget stack) {
+    final size = _cameraController?.value.previewSize;
+    if (!wide || size == null) return stack;
+    return Center(child: AspectRatio(aspectRatio: size.width / size.height, child: stack));
+  }
+
   Widget _tapToFocus(Widget preview) {
     return LayoutBuilder(builder: (context, box) {
       return GestureDetector(
@@ -1033,6 +1039,10 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
 
     final DetectionResult? overlayResult = _bestResult;
 
+    CameraPrefs.resultOnScreen(_capturedImageBytes != null);
+    // phone on its side with the camera up: keep only what is needed, so the picture is as big as possible
+    final bool wide = _capturedImageBytes == null && MediaQuery.of(context).orientation == Orientation.landscape;
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -1048,7 +1058,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
               Container(
                 width: double.infinity,
                 padding:
-                    const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                    EdgeInsets.symmetric(vertical: wide ? 0 : 12, horizontal: 16),
                 decoration: const BoxDecoration(color: Color(0xFFDC143C)),
                 child: Row(
                   children: [
@@ -1090,6 +1100,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                   ],
                 ),
               ),
+              if (!wide)
               Container(
                 width: double.infinity,
                 padding:
@@ -1113,7 +1124,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                 ),
               ),
               Expanded(
-                child: Stack(
+                child: _cameraArea(wide, Stack(
                   children: [
                     if (_capturedImageBytes == null)
                       Positioned.fill(
@@ -1695,10 +1706,10 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                         ),
                       ),
                   ],
-                ),
+                )),
               ),
               Padding(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(wide ? 4 : 24),
                 child: _capturedImageBytes == null
                     ? GestureDetector(
                         onTap: (_isLoadingModel ||
@@ -1710,8 +1721,8 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              width: 80,
-                              height: 80,
+                              width: wide ? 52 : 80,
+                              height: wide ? 52 : 80,
                               decoration: BoxDecoration(
                                 color: _isLoadingModel
                                     ? const Color(0xFFDC143C).withOpacity(0.35)
@@ -1724,8 +1735,8 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                                       offset: Offset(0, 4))
                                 ],
                               ),
-                              child: const Icon(Icons.camera_alt,
-                                  color: Colors.white, size: 40),
+                              child: Icon(Icons.camera_alt,
+                                  color: Colors.white, size: wide ? 26 : 40),
                             ),
                             if (_isLoadingModel)
                               const Padding(

@@ -874,6 +874,12 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   int _frameRotation() =>
       ((_cameraController?.description.sensorOrientation ?? 90) - _deviceDegrees() + 360) % 360;
 
+  Widget _cameraArea(bool wide, Widget stack) {
+    final size = _cameraController?.value.previewSize;
+    if (!wide || size == null) return stack;
+    return Center(child: AspectRatio(aspectRatio: size.width / size.height, child: stack));
+  }
+
   Widget _tapToFocus(Widget preview) {
     return LayoutBuilder(builder: (context, box) {
       return GestureDetector(
@@ -2643,6 +2649,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
         : false;
     final bool badgeHasDefect = _hasDefectDetected(_allDetections, _failClasses, ignoredClasses);
 
+    CameraPrefs.resultOnScreen(_capturedImageBytes != null);
+    // phone on its side with the camera up: keep only what is needed, so the picture is as big as possible
+    final bool wide = _capturedImageBytes == null && MediaQuery.of(context).orientation == Orientation.landscape;
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -2657,7 +2667,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
             children: [
               Container(
                 width: double.infinity,
-                height: 84,
+                height: wide ? 44 : 84,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 decoration: const BoxDecoration(color: Color(0xFFDC143C)),
                 child: Row(
@@ -2680,6 +2690,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                   ],
                 ),
               ),
+              if (!wide)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -2714,7 +2725,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                 ),
               ),
               Expanded(
-                child: Stack(
+                child: _cameraArea(wide, Stack(
                   children: [
                     if (_capturedImageBytes == null)
                       Positioned.fill(
@@ -3226,10 +3237,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                         ),
                       ),
                   ],
-                ),
+                )),
               ),
               Padding(
-                padding: const EdgeInsets.all(24),
+                padding: EdgeInsets.all(wide ? 4 : 24),
                 child: _capturedImageBytes == null
                     ? GestureDetector(
                         onTap: (_isLoadingModel || _isAnalyzing || !_isCameraInitialized) ? null : _handleCapture,
@@ -3237,8 +3248,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              width: 80,
-                              height: 80,
+                              width: wide ? 52 : 80,
+                              height: wide ? 52 : 80,
                               decoration: BoxDecoration(
                                 color: _isLoadingModel
                                     ? const Color(0xFFDC143C).withOpacity(0.35)
@@ -3248,9 +3259,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                                   BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 4))
                                 ],
                               ),
-                              child: const Icon(Icons.camera_alt, color: Colors.white, size: 40),
+                              child: Icon(Icons.camera_alt, color: Colors.white, size: wide ? 26 : 40),
                             ),
-                            Padding(
+                            if (!wide) Padding(
                               padding: const EdgeInsets.only(top: 8),
                               child: Text(
                                 _isLoadingModel ? 'Loading model…' : 'Manual capture (or wait for auto)',

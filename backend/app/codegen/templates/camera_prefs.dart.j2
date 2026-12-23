@@ -115,9 +115,8 @@ class CameraPrefs {
     final mode = await getInspectionOrientation();
     if (mode == 'auto') return;
     final bool landscape = mode == 'landscape';
-    await SystemChrome.setPreferredOrientations(landscape
-        ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-        : [DeviceOrientation.portraitUp]);
+    _screenMode = mode;
+    await _turnScreen();
     void lock() {
       final value = controller.value;
       if (!value.isInitialized) return;
@@ -136,8 +135,29 @@ class CameraPrefs {
     controller.addListener(lock);
   }
 
+  static String _screenMode = 'auto';
+  static bool _showingResult = false;
+
+  /// In 'landscape' mode only the camera view is landscape; a result is shown in portrait, where it has
+  /// room. (The pictures stay landscape.)
+  static Future<void> _turnScreen() async {
+    if (_screenMode == 'auto') return;
+    await SystemChrome.setPreferredOrientations(_screenMode == 'landscape' && !_showingResult
+        ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+        : [DeviceOrientation.portraitUp]);
+  }
+
+  /// Called by the inspection screens on every build.
+  static void resultOnScreen(bool showing) {
+    if (showing == _showingResult) return;
+    _showingResult = showing;
+    _turnScreen();
+  }
+
   /// Leaving an inspection screen: the rest of the app follows the phone again.
   static void releaseOrientation() {
+    _screenMode = 'auto';
+    _showingResult = false;
     SystemChrome.setPreferredOrientations(const []);
   }
 
