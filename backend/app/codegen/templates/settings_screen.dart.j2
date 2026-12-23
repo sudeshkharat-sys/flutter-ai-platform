@@ -33,6 +33,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _autoSubmit = true;
   bool _showConf = false;
   bool _tapToStart = true;
+  String _orientation = 'auto';
   bool _debugDl = false;
   bool _unlocked = false;
   final TextEditingController _pw = TextEditingController();
@@ -62,6 +63,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final asb = await CameraPrefs.getAutoSubmitAllOk();
     final sc = await CameraPrefs.getShowConfidence();
     final tts = await CameraPrefs.getTapToStart();
+    final ori = await CameraPrefs.getInspectionOrientation();
     final vb = await ResultFeedback.getVibrate();
     final sd = await ResultFeedback.getSound();
     final tOk = await ResultFeedback.getCustomTone('ok');
@@ -70,7 +72,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final live = await CameraPrefs.getLiveTasks();
     final lt = await CameraPrefs.getLiveTimeoutSeconds();
     final names = await _loadTaskNames();
-    if (mounted) setState(() { _threads = t; _autofocus = af; _keepNeg = kn; _negTicks = nt; _autoSubmit = asb; _showConf = sc; _tapToStart = tts; _debugDl = dd; _vibrate = vb; _sound = sd; _toneOk = tOk; _toneNotOk = tNo; _unsynced = n; _liveTasks = live; _liveTimeout = lt; _taskNames = names; });
+    if (mounted) setState(() { _threads = t; _autofocus = af; _keepNeg = kn; _negTicks = nt; _autoSubmit = asb; _showConf = sc; _tapToStart = tts; _orientation = ori; _debugDl = dd; _vibrate = vb; _sound = sd; _toneOk = tOk; _toneNotOk = tNo; _unsynced = n; _liveTasks = live; _liveTimeout = lt; _taskNames = names; });
   }
 
   /// Every task name of this app (from the bundled manifest), in order, without duplicates.
@@ -378,6 +380,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 setState(() => _tapToStart = v);
                 await CameraPrefs.setTapToStart(v);
               },
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.screen_rotation, color: _crimson),
+              title: const Text('Inspection screen direction', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: const Text('Auto (default) follows the phone. Portrait or Landscape keeps the camera screen that way.'),
+              trailing: DropdownButton<String>(
+                value: _orientation,
+                items: const [
+                  DropdownMenuItem(value: 'auto', child: Text('Auto')),
+                  DropdownMenuItem(value: 'portrait', child: Text('Portrait')),
+                  DropdownMenuItem(value: 'landscape', child: Text('Landscape')),
+                ],
+                onChanged: (v) async {
+                  if (v == null) return;
+                  setState(() => _orientation = v);
+                  await CameraPrefs.setInspectionOrientation(v);
+                },
+              ),
             ),
           ),
           const SizedBox(height: 8),

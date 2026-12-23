@@ -443,6 +443,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
 
   @override
   void dispose() {
+    CameraPrefs.releaseOrientation();
     ScanLog.save();
     WidgetsBinding.instance.removeObserver(this);
     final ctrlToRelease = _cameraController;
@@ -499,6 +500,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
           CameraController(back, {% if ocr_enabled %}ResolutionPreset.high{% else %}ResolutionPreset.medium{% endif %}, enableAudio: false);
       _cameraController = controller;
       await controller.initialize();
+      await CameraPrefs.applyOrientation(controller);
       await CameraPrefs.applyFocus(controller);
       // "Always on" torch (double-tap on the torch button, shared with the VIN scan):
       // every camera that starts while it is active lights the torch by itself.
@@ -2089,6 +2091,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
 
   @override
   void dispose() {
+    CameraPrefs.releaseOrientation();
     ScanLog.save();
     WidgetsBinding.instance.removeObserver(this);
     final ctrlToRelease = _cameraController;
@@ -2145,6 +2148,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
           CameraController(back, {% if ocr_enabled %}ResolutionPreset.high{% else %}ResolutionPreset.medium{% endif %}, enableAudio: false);
       _cameraController = controller;
       await controller.initialize();
+      await CameraPrefs.applyOrientation(controller);
       await CameraPrefs.applyFocus(controller);
       // "Always on" torch (double-tap on the torch button, shared with the VIN scan):
       // every camera that starts while it is active lights the torch by itself.

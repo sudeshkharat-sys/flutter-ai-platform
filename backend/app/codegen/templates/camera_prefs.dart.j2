@@ -93,6 +93,54 @@ class CameraPrefs {
     } catch (_) {}
   }
 
+  static const String _orientationKey = 'inspection_orientation';
+
+  /// Inspection screens: 'auto' (default, follows the phone), 'portrait' or 'landscape'.
+  static Future<String> getInspectionOrientation() async {
+    try {
+      return (await SharedPreferences.getInstance()).getString(_orientationKey) ?? 'auto';
+    } catch (_) {
+      return 'auto';
+    }
+  }
+
+  static Future<void> setInspectionOrientation(String mode) async {
+    try {
+      await (await SharedPreferences.getInstance()).setString(_orientationKey, mode);
+    } catch (_) {}
+  }
+
+  /// Fixes the screen and the pictures to the chosen orientation. 'auto' changes nothing.
+  static Future<void> applyOrientation(CameraController controller) async {
+    final mode = await getInspectionOrientation();
+    if (mode == 'auto') return;
+    final bool landscape = mode == 'landscape';
+    await SystemChrome.setPreferredOrientations(landscape
+        ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+        : [DeviceOrientation.portraitUp]);
+    void lock() {
+      final value = controller.value;
+      if (!value.isInitialized) return;
+      // landscape: whichever way round the phone is held
+      final want = !landscape
+          ? DeviceOrientation.portraitUp
+          : (value.deviceOrientation == DeviceOrientation.landscapeRight
+              ? DeviceOrientation.landscapeRight
+              : DeviceOrientation.landscapeLeft);
+      if (value.lockedCaptureOrientation != want) {
+        controller.lockCaptureOrientation(want).catchError((_) {});
+      }
+    }
+
+    lock();
+    controller.addListener(lock);
+  }
+
+  /// Leaving an inspection screen: the rest of the app follows the phone again.
+  static void releaseOrientation() {
+    SystemChrome.setPreferredOrientations(const []);
+  }
+
   static const String _tapToStartKey = 'video_tap_to_start';
 
   /// Video (live) inspection: wait for a tap before each task starts (default ON).

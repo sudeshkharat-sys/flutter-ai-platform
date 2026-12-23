@@ -1262,9 +1262,17 @@ class ModelManager {
 {% endif %}
   }) async {
     final read = await _readBbox(det, source, allDetections: allDetections{% if ocr_use_charonly_detector %}, charOnlyDetections: charOnlyDetections{% endif %});
-    if (!_classesAnyValue.contains(det.className)) return read;
     final text = (read.ocrText ?? '').trim();
-    return read.copyWith(ocrText: text, isOcrMatch: text.isNotEmpty && !text.startsWith('(error'));
+    // A reader crash is not a value: say so plainly instead of showing the error text as what was read.
+    if (text.toLowerCase().startsWith('(error')) {
+      return read.copyWith(ocrText: '', isOcrMatch: false,
+          ocrCrnnText: 'READING ERROR -- please capture again{% if debug_filter %} $text{% endif %}');
+    }
+    if (!_classesAnyValue.contains(det.className)) return read;
+    if (text.isEmpty) {
+      return read.copyWith(ocrText: '', isOcrMatch: false, ocrCrnnText: 'NOTHING READ -- please capture again');
+    }
+    return read.copyWith(ocrText: text, isOcrMatch: true);
   }
 
   Future<DetectionResult> _readBbox(
