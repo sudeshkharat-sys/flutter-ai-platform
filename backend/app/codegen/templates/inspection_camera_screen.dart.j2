@@ -823,8 +823,8 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
 
         _results[_currentIndex] = {
           'className': overallPass
-              ? 'OK'
-              : (_hasDefectDetected(allDetections, failClasses, ignoredClasses) ? 'NOT OK' : 'None'),
+              ? 'OK{% if ocr_enabled %}${ModelManager.anyValueNote(mandatoryResults.values)}{% endif %}'
+              : (_hasDefectDetected(allDetections, failClasses, ignoredClasses) ? 'NOT OK{% if ocr_enabled %}${ModelManager.anyValueNote(mandatoryResults.values)}{% endif %}' : 'None'),
           'success': overallPass,
           'imagePath': savedImagePath,
           'backupImagePath': savedBackupPath,

@@ -756,8 +756,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
 
       _results[index] = {
         'className': overallPass
-            ? 'OK'
-            : (_hasDefectDetected(allDetections, failClasses, ignoredClasses) ? 'NOT OK' : 'None'),
+            ? 'OK{% if ocr_enabled %}${ModelManager.anyValueNote(mandatoryResults.values)}{% endif %}'
+            : (_hasDefectDetected(allDetections, failClasses, ignoredClasses) ? 'NOT OK{% if ocr_enabled %}${ModelManager.anyValueNote(mandatoryResults.values)}{% endif %}' : 'None'),
         'success': overallPass,
         'imagePath': savedImagePath,
         'backupImagePath': savedBackupPath,
@@ -799,6 +799,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
           _isModelLoaded = true;
         });
         _addLog("Model loaded: ${task['tflite_path']} | Target: ${task['classes']}");
+{% if debug_filter %}
+        _addLog('Detector runs on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
+{% endif %}
         _startWatching();
       }
     } catch (e, st) {
@@ -1953,8 +1956,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
 
         _results[_currentIndex] = {
           'className': overallPass
-              ? 'OK'
-              : (_hasDefectDetected(allDetections, failClasses, ignoredClasses) ? 'NOT OK' : 'None'),
+              ? 'OK{% if ocr_enabled %}${ModelManager.anyValueNote(mandatoryResults.values)}{% endif %}'
+              : (_hasDefectDetected(allDetections, failClasses, ignoredClasses) ? 'NOT OK{% if ocr_enabled %}${ModelManager.anyValueNote(mandatoryResults.values)}{% endif %}' : 'None'),
           'success': overallPass,
           'imagePath': savedImagePath,
           'backupImagePath': savedBackupPath,
@@ -2682,6 +2685,17 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                       const Text('Read from live frame first (test)', style: TextStyle(color: Colors.black87, fontSize: 12)),
                       Switch(value: _readFromLiveFrame, onChanged: (v) => setState(() => _readFromLiveFrame = v)),
                     ]),
+{% endif %}
+{% if debug_filter %}
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const Text('Use GPU (test) -- reopen this screen', style: TextStyle(color: Colors.black87, fontSize: 12)),
+                      Switch(value: ModelManager.useGpu, onChanged: (v) => setState(() {
+                        ModelManager.useGpu = v;
+                        ModelManager().reloadOnNextUse();
+                      })),
+                    ]),
+{% endif %}
+{% if debug_filter and ocr_enabled %}
 {% endif %}
                     if (_capturedImageBytes == null && _watchActive)
                       Text(

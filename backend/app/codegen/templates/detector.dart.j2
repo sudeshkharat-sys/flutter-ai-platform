@@ -78,7 +78,7 @@ class ModelManager {
   /// absence means OCR never runs for that class.
   static const Map<String, String> _classOcrTargets = {
 {% set seen_ocr = namespace(keys=[]) %}{% for task in models_manifest %}{% for cls, cfg in (task.classOcrConfig or {}).items() %}{% if cfg.ocrEnabled and cls not in seen_ocr.keys %}{% set seen_ocr.keys = seen_ocr.keys + [cls] %}
-    '{{ cls }}': '{{ cfg.ocrTargetText | default("", true) }}',
+    '{{ cls }}': '{{ "" if cfg.ocrTruthSource == 'any' else (cfg.ocrTargetText | default("", true)) }}',
 {% endif %}{% endfor %}{% endfor %}
   };
 
@@ -1236,7 +1236,38 @@ class ModelManager {
   /// ML Kit on normal + inverted crops, matched against target text, and
   /// (like before) skipped entirely when no target is configured, since
   /// there's nothing to match against.
+  /// Classes set to "Any value" in the builder: whatever is read is recorded; only reading nothing fails.
+  static const Set<String> _classesAnyValue = {
+{% set seen_any = namespace(keys=[]) %}{% for task in models_manifest %}{% for cls, cfg in (task.classOcrConfig or {}).items() %}{% if cfg.ocrEnabled and cfg.ocrTruthSource == 'any' and cls not in seen_any.keys %}{% set seen_any.keys = seen_any.keys + [cls] %}
+    '{{ cls }}',
+{% endif %}{% endfor %}{% endfor %}
+  };
+
+  /// ' - read: X' for the values read in "Any value" classes, to save and send with the result.
+  static String anyValueNote(Iterable<DetectionResult?> results) {
+    final values = [
+      for (final r in results)
+        if (r != null && _classesAnyValue.contains(r.className) && (r.ocrText ?? '').trim().isNotEmpty)
+          r.ocrText!.trim()
+    ];
+    return values.isEmpty ? '' : ' - read: ${values.join(", ")}';
+  }
+
   Future<DetectionResult> _runOcrOnBbox(
+    DetectionResult det,
+    img.Image source, {
+    List<DetectionResult> allDetections = const [],
+{% if ocr_use_charonly_detector %}
+    List<DetectionResult> charOnlyDetections = const [],
+{% endif %}
+  }) async {
+    final read = await _readBbox(det, source, allDetections: allDetections{% if ocr_use_charonly_detector %}, charOnlyDetections: charOnlyDetections{% endif %});
+    if (!_classesAnyValue.contains(det.className)) return read;
+    final text = (read.ocrText ?? '').trim();
+    return read.copyWith(ocrText: text, isOcrMatch: text.isNotEmpty && !text.startsWith('(error'));
+  }
+
+  Future<DetectionResult> _readBbox(
     DetectionResult det,
     img.Image source, {
     List<DetectionResult> allDetections = const [],
@@ -1250,7 +1281,8 @@ class ModelManager {
     final String target = useScanTruth ? _scanTruthValue! : (_classOcrTargets[det.className] ?? '');
     final String engine = _classOcrEngine[det.className] ?? 'mlkit';
     final bool contains = (_classOcrMatchMode[det.className] ?? 'exact') == 'contains';
-    if (engine != 'crnn' && engine != 'word' && engine != 'wordbox_mlkit' && target.isEmpty) return det;
+    if (engine != 'crnn' && engine != 'word' && engine != 'wordbox_mlkit' && target.isEmpty &&
+        !_classesAnyValue.contains(det.className)) return det;
 
     final int x = (det.bbox.left * source.width).round().clamp(0, source.width - 1);
     final int y = (det.bbox.top * source.height).round().clamp(0, source.height - 1);
@@ -1941,6 +1973,38 @@ class ModelManager {
     return cores >= 4 ? 4 : cores;
   }
 
+{% if debug_filter %}
+  /// Debug APK test: run the MAIN detector on the phone's GPU. Takes effect the next time the model is
+  /// loaded. Falls back to the CPU if the GPU cannot load or run the model.
+  static bool useGpu = false;
+  bool gpuActive = false;
+  String gpuNote = '';
+{% endif %}
+
+  /// Makes the next [loadModel] load the model again (e.g. after the GPU switch changed).
+  void reloadOnNextUse() => _currentModelPath = null;
+
+  /// Runs one main-detector inference. CPU: on a background isolate, as always. GPU: the GPU delegate
+  /// only works on the thread that created it, so it runs right here.
+  Future<R> _detect<R>(R Function(Map<String, dynamic>) run, Map<String, dynamic> args) async {
+{% if debug_filter %}
+    if (gpuActive) {
+      try {
+        return run(args);
+      } catch (e) {
+        gpuNote = 'GPU failed while running ($e) -- using CPU';
+        debugPrint(gpuNote);
+        useGpu = false;
+        final path = _currentModelPath!, labels = _currentLabelsPath!;
+        _currentModelPath = null;
+        await loadModel(path, labels);
+        args['interpreter_address'] = _interpreter!.address;
+      }
+    }
+{% endif %}
+    return compute(run, args);
+  }
+
   /// CPU-only interpreter options (no GPU/NNAPI delegate).
   static InterpreterOptions _cpuOptions() => InterpreterOptions()..threads = effectiveThreads();
 
@@ -1981,12 +2045,31 @@ class ModelManager {
     // Force CPU inference on all devices for consistent results.
     // GpuDelegateV2 silently produces wrong output on many mid/low-range
     // Android GPUs — all class predictions flip — so we avoid it entirely.
+{% if debug_filter %}
+    gpuActive = false;
+    gpuNote = '';
+    if (useGpu) {
+      try {
+        final options = InterpreterOptions()
+          ..addDelegate(GpuDelegateV2(options: GpuDelegateOptionsV2(isPrecisionLossAllowed: false)));
+        _interpreter = await Interpreter.fromAsset(modelPath, options: options);
+        gpuActive = true;
+      } catch (e) {
+        gpuNote = 'GPU could not load the model ($e) -- using CPU';
+        debugPrint(gpuNote);
+      }
+    }
+    if (!gpuActive) {
+{% endif %}
     try {
       _interpreter = await Interpreter.fromAsset(modelPath, options: _cpuOptions());
     } catch (e) {
       debugPrint('Error loading model: $e');
       return;
     }
+{% if debug_filter %}
+    }
+{% endif %}
 
     _currentModelPath = modelPath;
     _currentLabelsPath = labelsPath;
@@ -2140,7 +2223,7 @@ class ModelManager {
     // detector saw); without one, the oriented original.
     final img.Image workImage = useFlat ? (filteredImageFor(orientedImage) ?? orientedImage) : orientedImage;
     final swImg = Stopwatch()..start();
-    final detections = await compute(_runInferencePng, {
+    final detections = await _detect(_runInferencePng, {
       'pngBytes': pngBytes,
       'interpreter_address': _interpreter!.address,
       'labels': _labels,
@@ -2217,7 +2300,7 @@ class ModelManager {
       if (decodedFlat != null) return predictImage(img.bakeOrientation(decodedFlat));
     }
 
-    final detections = await compute(_runInferenceBytes, {
+    final detections = await _detect(_runInferenceBytes, {
       'bytes': bytes,
       'interpreter_address': _interpreter!.address,
       'labels': _labels,
@@ -2327,7 +2410,7 @@ class ModelManager {
     // Loaded here (UI isolate) so the tick isolate only needs its address.
     final clsInterp = await _ensureClassifier();
 {% endif %}
-    final Map<String, dynamic> res = await compute(_runInferenceFrame, {
+    final Map<String, dynamic> res = await _detect(_runInferenceFrame, {
       ...frame,
       'interpreter_address': _interpreter!.address,
       'labels': _labels,

@@ -2105,6 +2105,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                               >
                                                 <option value="fixed">Fixed text</option>
                                                 <option value="scan">Scanned {isEngineLike ? 'Engine No' : 'VIN'}</option>
+                                                <option value="any">Any value (just record it)</option>
                                               </select>
                                               {(ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
                                                 <input
@@ -2379,6 +2380,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                                 >
                                                   <option value="fixed">Fixed text</option>
                                                   <option value="scan">Scanned {isEngineLike ? 'Engine No' : 'VIN'}</option>
+                                                  <option value="any">Any value (just record it)</option>
                                                 </select>
                                                 {(ocrCfg.ocrTruthSource || 'fixed') === 'fixed' && (
                                                   <input
