@@ -1823,6 +1823,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
               : await ModelManager().predictBytes(bytes));
 
       _addLog("Timings (ms): ${ModelManager().lastImageTimings}${live && !timedOut ? ' (live frame, no new inference)' : ''}");
+{% if debug_filter %}
+      _addLog('Detector now on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
+{% endif %}
       // Light filter: show and save the FILTERED picture (not the original), so what the model saw is what the user sees.
       final Uint8List? filteredJpg = orientedImage != null ? ModelManager.filteredJpgFor(orientedImage) : null;
       if (filteredJpg != null && mounted) setState(() => _capturedImageBytes = filteredJpg);

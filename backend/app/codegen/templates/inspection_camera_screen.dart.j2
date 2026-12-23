@@ -690,6 +690,9 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
           ]);
 
       _addLog("Timings (ms): ${ModelManager().lastImageTimings}");
+{% if debug_filter %}
+      _addLog('Detector now on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
+{% endif %}
       _addLog("Detections: ${allDetections.length}");
       for (final d in allDetections) {
         _addLog("  ${d.className} ${(d.confidence * 100).toStringAsFixed(1)}%");
@@ -2323,6 +2326,9 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       }
 
       _addLog("Timings (ms): ${ModelManager().lastImageTimings}");
+{% if debug_filter %}
+      _addLog('Detector now on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
+{% endif %}
       _addLog("Detections: ${allDetections.length}");
       for (final d in allDetections) {
         _addLog(
