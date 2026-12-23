@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show DeviceOrientation;
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:image/image.dart' as img;
@@ -859,6 +860,22 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   // A small ring shows where you tapped for a moment.
   final ValueNotifier<Offset?> _focusRing = ValueNotifier<Offset?>(null);
 
+  // How the phone is held. Live frames must be turned by this too, or in landscape the model
+  // gets a sideways picture (the photo path does this through the picture's EXIF tag).
+  int _deviceDegrees() {
+    switch (_cameraController?.value.deviceOrientation) {
+      case DeviceOrientation.landscapeLeft: return 90;
+      case DeviceOrientation.portraitDown: return 180;
+      case DeviceOrientation.landscapeRight: return 270;
+      default: return 0;
+    }
+  }
+
+  bool get _isSideways => _deviceDegrees() % 180 != 0;
+
+  int _frameRotation() =>
+      ((_cameraController?.description.sensorOrientation ?? 90) - _deviceDegrees() + 360) % 360;
+
   Widget _tapToFocus(Widget preview) {
     return LayoutBuilder(builder: (context, box) {
       return GestureDetector(
@@ -1105,7 +1122,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                   'bytesPerPixel': p.bytesPerPixel ?? 1,
                 })
             .toList(),
-        'rotationDegrees': _cameraController?.description.sensorOrientation ?? 90,
+        'rotationDegrees': _frameRotation(),
         'targetWidth': 640,
       };
 
@@ -2232,9 +2249,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                               fit: BoxFit.cover,
                               clipBehavior: Clip.hardEdge,
                               child: SizedBox(
-                                width: _cameraController!.value.previewSize?.height ??
+                                width: (_isSideways ? _cameraController!.value.previewSize?.width : _cameraController!.value.previewSize?.height) ??
                                     _cameraController!.value.aspectRatio,
-                                height: _cameraController!.value.previewSize?.width ?? 1,
+                                height: (_isSideways ? _cameraController!.value.previewSize?.height : _cameraController!.value.previewSize?.width) ?? 1,
                                 child: _tapToFocus(CameraPreview(_cameraController!)),
                               ),
                             )
@@ -2252,8 +2269,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                           hideConfidence: !_showConf,
                           results: _liveTickDetections,
                           previewSize: Size(
-                            _cameraController!.value.previewSize!.height,
-                            _cameraController!.value.previewSize!.width,
+                            _isSideways ? _cameraController!.value.previewSize!.width : _cameraController!.value.previewSize!.height,
+                            _isSideways ? _cameraController!.value.previewSize!.height : _cameraController!.value.previewSize!.width,
                           ),
                           // Already filtered to only still-pending tasks'
                           // own target classes above, so a visible box
@@ -2723,9 +2740,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                                 fit: BoxFit.cover,
                                 clipBehavior: Clip.hardEdge,
                                 child: SizedBox(
-                                  width: _cameraController!.value.previewSize?.height ??
+                                  width: (_isSideways ? _cameraController!.value.previewSize?.width : _cameraController!.value.previewSize?.height) ??
                                       _cameraController!.value.aspectRatio,
-                                  height: _cameraController!.value.previewSize?.width ?? 1,
+                                  height: (_isSideways ? _cameraController!.value.previewSize?.height : _cameraController!.value.previewSize?.width) ?? 1,
                                   child: _tapToFocus(CameraPreview(_cameraController!)),
                                 ),
                               )
@@ -2747,8 +2764,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                           hideConfidence: !_showConf,
                           results: _liveTickDetections,
                           previewSize: Size(
-                            _cameraController!.value.previewSize!.height,
-                            _cameraController!.value.previewSize!.width,
+                            _isSideways ? _cameraController!.value.previewSize!.width : _cameraController!.value.previewSize!.height,
+                            _isSideways ? _cameraController!.value.previewSize!.height : _cameraController!.value.previewSize!.width,
                           ),
                           // Without these the painter's default (no
                           // mandatory list => everything red) makes every
@@ -3294,6 +3311,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show DeviceOrientation;
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:image/image.dart' as img;
@@ -3901,6 +3919,22 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   // A small ring shows where you tapped for a moment.
   final ValueNotifier<Offset?> _focusRing = ValueNotifier<Offset?>(null);
 
+  // How the phone is held. Live frames must be turned by this too, or in landscape the model
+  // gets a sideways picture (the photo path does this through the picture's EXIF tag).
+  int _deviceDegrees() {
+    switch (_cameraController?.value.deviceOrientation) {
+      case DeviceOrientation.landscapeLeft: return 90;
+      case DeviceOrientation.portraitDown: return 180;
+      case DeviceOrientation.landscapeRight: return 270;
+      default: return 0;
+    }
+  }
+
+  bool get _isSideways => _deviceDegrees() % 180 != 0;
+
+  int _frameRotation() =>
+      ((_cameraController?.description.sensorOrientation ?? 90) - _deviceDegrees() + 360) % 360;
+
   Widget _tapToFocus(Widget preview) {
     return LayoutBuilder(builder: (context, box) {
       return GestureDetector(
@@ -4147,7 +4181,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                   'bytesPerPixel': p.bytesPerPixel ?? 1,
                 })
             .toList(),
-        'rotationDegrees': _cameraController?.description.sensorOrientation ?? 90,
+        'rotationDegrees': _frameRotation(),
         'targetWidth': 640,
       };
 
@@ -5168,9 +5202,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                               fit: BoxFit.cover,
                               clipBehavior: Clip.hardEdge,
                               child: SizedBox(
-                                width: _cameraController!.value.previewSize?.height ??
+                                width: (_isSideways ? _cameraController!.value.previewSize?.width : _cameraController!.value.previewSize?.height) ??
                                     _cameraController!.value.aspectRatio,
-                                height: _cameraController!.value.previewSize?.width ?? 1,
+                                height: (_isSideways ? _cameraController!.value.previewSize?.height : _cameraController!.value.previewSize?.width) ?? 1,
                                 child: _tapToFocus(CameraPreview(_cameraController!)),
                               ),
                             )
@@ -5188,8 +5222,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                           hideConfidence: !_showConf,
                           results: _liveTickDetections,
                           previewSize: Size(
-                            _cameraController!.value.previewSize!.height,
-                            _cameraController!.value.previewSize!.width,
+                            _isSideways ? _cameraController!.value.previewSize!.width : _cameraController!.value.previewSize!.height,
+                            _isSideways ? _cameraController!.value.previewSize!.height : _cameraController!.value.previewSize!.width,
                           ),
                           // Already filtered to only still-pending tasks'
                           // own target classes above, so a visible box
@@ -5630,9 +5664,9 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                                 fit: BoxFit.cover,
                                 clipBehavior: Clip.hardEdge,
                                 child: SizedBox(
-                                  width: _cameraController!.value.previewSize?.height ??
+                                  width: (_isSideways ? _cameraController!.value.previewSize?.width : _cameraController!.value.previewSize?.height) ??
                                       _cameraController!.value.aspectRatio,
-                                  height: _cameraController!.value.previewSize?.width ?? 1,
+                                  height: (_isSideways ? _cameraController!.value.previewSize?.height : _cameraController!.value.previewSize?.width) ?? 1,
                                   child: _tapToFocus(CameraPreview(_cameraController!)),
                                 ),
                               )
@@ -5654,8 +5688,8 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                           hideConfidence: !_showConf,
                           results: _liveTickDetections,
                           previewSize: Size(
-                            _cameraController!.value.previewSize!.height,
-                            _cameraController!.value.previewSize!.width,
+                            _isSideways ? _cameraController!.value.previewSize!.width : _cameraController!.value.previewSize!.height,
+                            _isSideways ? _cameraController!.value.previewSize!.height : _cameraController!.value.previewSize!.width,
                           ),
                           // Already filtered to only still-pending tasks'
                           // own target classes above, so a visible box
