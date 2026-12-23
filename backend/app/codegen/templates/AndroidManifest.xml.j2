@@ -39,9 +39,7 @@
         android:name="${applicationName}"
         android:requestLegacyExternalStorage="true"
         android:allowBackup="false">
-{% if debug_filter %}
         <uses-native-library android:name="libOpenCL.so" android:required="false"/>
-{% endif %}
         <activity
             android:name=".MainActivity"
             android:exported="true"

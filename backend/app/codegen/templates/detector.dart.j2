@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
 {% if ocr_enabled %}
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -1981,35 +1982,61 @@ class ModelManager {
     return cores >= 4 ? 4 : cores;
   }
 
-{% if debug_filter %}
-  /// Debug APK test: run the MAIN detector on the phone's GPU. Takes effect the next time the model is
-  /// loaded. Falls back to the CPU if the GPU cannot load or run the model.
-  static bool useGpu = false;
+  /// Settings > Use GPU (default off): run the MAIN detector on the phone's GPU. Falls back to the CPU
+  /// if the GPU cannot load or run the model, or if the app closed while the GPU was being tried.
+  static const String gpuPrefKey = 'use_gpu';
+  static const String _gpuTryingKey = 'gpu_trying';
   bool gpuActive = false;
+  bool _gpuProven = false; // the GPU has run successfully in this app session
+  bool _gpuFailed = false; // failed in this app session: stay on the CPU
   String gpuNote = '';
-{% endif %}
 
-  /// Makes the next [loadModel] load the model again (e.g. after the GPU switch changed).
-  void reloadOnNextUse() => _currentModelPath = null;
+  Future<void> _markGpuTrying(bool trying) async {
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_gpuTryingKey, trying);
+    } catch (_) {}
+  }
+
+  /// The Settings switch. If the app closed while the GPU was being tried (a native GPU crash cannot
+  /// be caught), the switch is turned off again.
+  Future<bool> _wantsGpu() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!_gpuProven && !gpuActive && (prefs.getBool(_gpuTryingKey) ?? false)) {
+        await prefs.setBool(gpuPrefKey, false);
+        await prefs.setBool(_gpuTryingKey, false);
+        gpuNote = 'GPU was switched off: the app closed while trying it last time';
+        return false;
+      }
+      return (prefs.getBool(gpuPrefKey) ?? false) && !_gpuFailed;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Runs one main-detector inference. CPU: on a background isolate, as always. GPU: the GPU delegate
   /// only works on the thread that created it, so it runs right here.
   Future<R> _detect<R>(R Function(Map<String, dynamic>) run, Map<String, dynamic> args) async {
-{% if debug_filter %}
     if (gpuActive) {
       try {
-        return run(args);
+        if (!_gpuProven) await _markGpuTrying(true);
+        final result = run(args);
+        if (!_gpuProven) {
+          _gpuProven = true;
+          await _markGpuTrying(false);
+        }
+        return result;
       } catch (e) {
         gpuNote = 'GPU failed while running ($e) -- using CPU';
         debugPrint(gpuNote);
-        useGpu = false;
+        _gpuFailed = true;
+        await _markGpuTrying(false);
         final path = _currentModelPath!, labels = _currentLabelsPath!;
         _currentModelPath = null;
         await loadModel(path, labels);
         args['interpreter_address'] = _interpreter!.address;
       }
     }
-{% endif %}
     return compute(run, args);
   }
 
@@ -2032,7 +2059,8 @@ class ModelManager {
   }
 
   Future<void> loadModel(String modelPath, String labelsPath) async {
-    if (_currentModelPath == modelPath && _isLoaded) return;
+    final bool wantGpu = await _wantsGpu();
+    if (_currentModelPath == modelPath && _isLoaded && wantGpu == gpuActive) return;
 
     _isLoaded = false;
     _interpreter?.close();
@@ -2053,10 +2081,10 @@ class ModelManager {
     // Force CPU inference on all devices for consistent results.
     // GpuDelegateV2 silently produces wrong output on many mid/low-range
     // Android GPUs — all class predictions flip — so we avoid it entirely.
-{% if debug_filter %}
     gpuActive = false;
-    gpuNote = '';
-    if (useGpu) {
+    if (wantGpu) {
+      gpuNote = '';
+      if (!_gpuProven) await _markGpuTrying(true);
       try {
         final options = InterpreterOptions()
           ..addDelegate(GpuDelegateV2(options: GpuDelegateOptionsV2(isPrecisionLossAllowed: false)));
@@ -2065,19 +2093,18 @@ class ModelManager {
       } catch (e) {
         gpuNote = 'GPU could not load the model ($e) -- using CPU';
         debugPrint(gpuNote);
+        _gpuFailed = true;
+        await _markGpuTrying(false);
       }
     }
     if (!gpuActive) {
-{% endif %}
     try {
       _interpreter = await Interpreter.fromAsset(modelPath, options: _cpuOptions());
     } catch (e) {
       debugPrint('Error loading model: $e');
       return;
     }
-{% if debug_filter %}
     }
-{% endif %}
 
     _currentModelPath = modelPath;
     _currentLabelsPath = labelsPath;

@@ -359,9 +359,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
           _isModelLoaded = true;
         });
         _addLog("Model loaded. Target: ${task['classes']}");
-{% if debug_filter %}
         _addLog('Detector runs on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
-{% endif %}
 {% if ocr_uses_word %}
         // Whole-word reader status, as its own line in this log: loaded or not,
         // which words it knows and which grayscale it expects.
@@ -1111,15 +1109,6 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                       'Align object within the frame and capture',
                       style: TextStyle(color: Colors.grey, fontSize: 12),
                     ),
-{% if debug_filter %}
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const Text('Use GPU (test) -- reopen this screen', style: TextStyle(color: Colors.black87, fontSize: 12)),
-                      Switch(value: ModelManager.useGpu, onChanged: (v) => setState(() {
-                        ModelManager.useGpu = v;
-                        ModelManager().reloadOnNextUse();
-                      })),
-                    ]),
-{% endif %}
                   ],
                 ),
               ),
@@ -1752,7 +1741,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                         children: [
                           Expanded(
                             child: OutlinedButton(
-                              onPressed: _retake,
+                              onPressed: _isAnalyzing ? null : _retake,
                               style: OutlinedButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
                                     vertical: 16),
@@ -3123,7 +3112,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                         children: [
                           Expanded(
                             child: OutlinedButton(
-                              onPressed: _retake,
+                              onPressed: _isAnalyzing ? null : _retake,
                               style: OutlinedButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
                                     vertical: 16),
