@@ -975,6 +975,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
             classOcrConfig: t.classOcrConfig || {},
             instruction: t.instruction || t.taskName || '',
             lightFilter: t.lightFilter || 'none',
+            runInBackground: !!t.runInBackground,
             referenceImage: t.referenceImage || null,
           });
           return acc;
@@ -1063,7 +1064,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
     const newConfigs = [...defaultAIConfigs];
     const before = { ...newConfigs[index] };   // the config as it was, before this change
     newConfigs[index][field] = value;
-    if (field === 'lightFilter') {
+    if (field === 'lightFilter' || field === 'runInBackground') {
       // An already-saved profile keeps its own copy of every task for each code (the review table).
       // Without this the new filter only changed the default block, and the build kept the old filter.
       // Same task = same model, same mandatory/ignored classes, same instruction (when the
@@ -1076,7 +1077,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
         key(t.ignoredClasses) === key(before.ignoredClasses);
       setReviewData(prev => prev.map(row => ({
         ...row,
-        selectedAIModels: (row.selectedAIModels || []).map(t => (sameTask(t) ? { ...t, lightFilter: value } : t)),
+        selectedAIModels: (row.selectedAIModels || []).map(t => (sameTask(t) ? { ...t, [field]: value } : t)),
       })));
     }
     if (field === 'modelId') {
@@ -1505,6 +1506,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
             vehicleCode: row.model_code,
             instruction: ai.instruction,
             lightFilter: ai.lightFilter || 'none',
+            runInBackground: !!ai.runInBackground,
             referenceImage: ai.referenceImage || null,
           });
         }
@@ -2208,6 +2210,12 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                             </optgroup>
                           ))}
                         </select>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11, cursor: 'pointer' }}
+                          title="Debug APK only: take the photo, go to the next task, read and save behind">
+                          <input type="checkbox" checked={!!config.runInBackground}
+                            onChange={(e) => handleUpdateDefaultAI(idx, 'runInBackground', e.target.checked)} />
+                          Process in background (debug APK)
+                        </label>
                         {taskReadsText(config) && (
                           <div style={{ fontSize: 10, color: C.muted, marginTop: 4 }}>
                             Filter is off for tasks that read text (OCR): they use the original picture.
@@ -2475,6 +2483,12 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                     ? <>Light filter: <b>off</b> (reads text: original picture)</>
                                     : <>Light filter: <b>{ai.lightFilter || 'none'}</b> (change for the whole task)</>}
                                 </button>
+                                <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11, cursor: 'pointer' }}
+                                  title="Debug APK only: take the photo, go to the next task, read and save behind">
+                                  <input type="checkbox" checked={!!ai.runInBackground}
+                                    onChange={(e) => handleUpdateRowAI(rowIndex, aiIdx, 'runInBackground', e.target.checked)} />
+                                  Process in background (debug APK)
+                                </label>
                               </div>
                               <div style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                 <label

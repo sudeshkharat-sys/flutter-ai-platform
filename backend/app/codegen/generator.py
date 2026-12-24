@@ -257,6 +257,8 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
                 "tflite_path": paths.get("tflite", "assets/models/model_0.tflite"),
                 "labels_path": paths.get("labels", "assets/models/labels_0.txt"),
                 "vehicle_code": task.get("vehicleCode"),
+                # Debug APK: capture, move on, read and save behind.
+                "run_in_background": bool(task.get("runInBackground")),
                 "reference_image": f"assets/reference_images/{ref_img}" if ref_img else None,
             })
     else:

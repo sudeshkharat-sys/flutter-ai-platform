@@ -397,8 +397,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Card(
             child: SwitchListTile(
               secondary: const Icon(Icons.layers, color: _crimson),
-              title: const Text('Process captures in background (test)', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('Take the photo and go to the next task at once. Reading and saving happen behind; all results are shown at the end.'),
+              title: const Text('All tasks in background (test)', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: const Text('Take the photo and go to the next task at once. Reading and saving happen behind; all results are shown at the end. Off: only the tasks ticked in the builder.'),
               value: _background,
               activeColor: _crimson,
               onChanged: (v) async {

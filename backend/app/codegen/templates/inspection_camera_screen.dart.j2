@@ -648,7 +648,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
 
       if (!mounted) return;
 {% if debug_filter %}
-      if (_background) {
+      if (_runsInBackground(_currentIndex)) {
         _queueCapture(bytes, orientedImage, blurCheck.orientedPngBytes, null);
         return;
       }
@@ -989,7 +989,12 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
   // Debug APK test: read and save in the background (Settings switch).
   final BackgroundQueue _queue = BackgroundQueue();
   final LagMeter _lagMeter = LagMeter();
-  bool _background = false;
+  bool _background = false; // Settings switch: every task
+  bool _finishing = false;
+
+  /// True when this task is read and saved behind (ticked in the builder, or the switch is on).
+  bool _runsInBackground(int index) => _background || widget.tasks[index]['run_in_background'] == true;
+  bool get _usesBackground => [for (var i = 0; i < widget.tasks.length; i++) i].any(_runsInBackground);
 
   void _queueCapture(Uint8List bytes, img.Image? picture, Uint8List? pictureBytes, List<DetectionResult>? liveDetections) {
     final int index = _currentIndex;
@@ -1033,7 +1038,12 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
 
   /// All tasks are captured: wait for the last photos, show the results, retake if wanted.
   Future<void> _finishBackground() async {
-    setState(() => _isAnalyzing = true);
+    if (_finishing) return;
+    _finishing = true;
+    setState(() {
+      _isAnalyzing = true;
+      _capturedImageBytes = null; // also stops the automatic move to the next task
+    });
     await _queue.waitWithDialog(context, _addLog);
     if (!mounted) return;
     final names = [for (final t in widget.tasks) '${t['name']}'];
@@ -1044,6 +1054,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       return;
     }
     _results.remove(again);
+    _finishing = false;
     setState(() {
       _currentIndex = again;
       _isAnalyzing = false;
@@ -1068,6 +1079,13 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       'detectionsJson': jsonEncode([]),
     };
 
+{% if debug_filter %}
+    // Some task may still be in the line, or was: wait for it and show all the results together.
+    if (_results.length == widget.tasks.length && _usesBackground) {
+      _finishBackground();
+      return;
+    }
+{% endif %}
     if (_results.length == widget.tasks.length) {
       _addLog('All tasks done');
       Navigator.pop(context, _results);
@@ -1094,7 +1112,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
 {% if debug_filter %}
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: !_background,
+        canPop: !_usesBackground,
         onPopInvoked: (didPop) {
           if (!didPop) _leave();
         },
