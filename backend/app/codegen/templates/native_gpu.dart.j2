@@ -1,0 +1,19 @@
+import 'dart:typed_data';
+import 'package:flutter/services.dart';
+
+/// Debug APK test: talks to GpuRunner.kt, which owns the GPU on its own Android thread.
+class NativeGpu {
+  static const MethodChannel _channel = MethodChannel('{{ package_name }}/gpu');
+
+  static Future<void> load(Uint8List model) => _channel.invokeMethod('load', model);
+
+  static Future<void> close() => _channel.invokeMethod('close');
+
+  /// Called from a background isolate, so it needs the [token] of the main isolate.
+  static Future<List<dynamic>> run(Float32List input, RootIsolateToken token) async {
+    BackgroundIsolateBinaryMessenger.ensureInitialized(token);
+    final bytes = input.buffer.asUint8List(input.offsetInBytes, input.lengthInBytes);
+    final outputs = await _channel.invokeMethod<List<dynamic>>('run', bytes);
+    return outputs!;
+  }
+}

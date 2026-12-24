@@ -10,7 +10,11 @@ dependencies:
   flutter:
     sdk: flutter
   camera: ^0.11.0+2
+{% if debug_filter %}
+  tflite_flutter: 0.12.1
+{% else %}
   tflite_flutter: '>=0.10.4 <2.0.0'
+{% endif %}
   image: ^4.2.0
   permission_handler: ^11.3.1
   mobile_scanner: ^3.5.2

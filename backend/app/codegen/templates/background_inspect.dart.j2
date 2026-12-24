@@ -1,0 +1,256 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show FrameTiming;
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:image/image.dart' as img;
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import '../ml/detector.dart';
+import '../ml/detection_result.dart';
+import 'camera_prefs.dart';
+
+// Debug APK test: take the photo, move to the next task at once, read and save it behind.
+
+/// Runs the captured photos one by one, in the order they were taken.
+class BackgroundQueue {
+  Future<void> _last = Future<void>.value();
+  int pending = 0;
+
+  void add(String name, Future<void> Function() job, void Function(String) log) {
+    pending++;
+    final Stopwatch waiting = Stopwatch()..start();
+    log('Background: $name added ($pending waiting)');
+    _last = _last.then((_) async {
+      final int waited = waiting.elapsedMilliseconds;
+      final Stopwatch work = Stopwatch()..start();
+      try {
+        await job();
+        log('Background: $name done in ${work.elapsedMilliseconds} ms (waited $waited ms in the line)');
+      } catch (e) {
+        log('Background: $name FAILED: $e');
+      }
+      pending--;
+    });
+  }
+
+  Future<void> waitAll() => _last;
+
+  /// Waits for all photos, with a small 'please wait' box on the screen.
+  Future<void> waitWithDialog(BuildContext context, void Function(String) log) async {
+    if (pending == 0) return;
+    final Stopwatch watch = Stopwatch()..start();
+    final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(children: [
+          CircularProgressIndicator(),
+          SizedBox(width: 16),
+          Expanded(child: Text('Finishing the photos...')),
+        ]),
+      ),
+    );
+    await waitAll();
+    navigator.pop();
+    log('Background: waited ${watch.elapsedMilliseconds} ms at the end');
+  }
+}
+
+/// The value kept for a task while its photo is still in the line.
+Map<String, dynamic> waitingResult() => {
+      'className': 'None',
+      'success': false,
+      'imagePath': null,
+      'detectionsJson': jsonEncode([]),
+    };
+
+/// Shows OK / NOT OK of every task. Returns the task number to retake, or null when done.
+Future<int?> showBackgroundSummary(BuildContext context, List<String> names, Map<int, dynamic> results) {
+  return showDialog<int?>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialog) => AlertDialog(
+      title: const Text('Results'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < names.length; i++)
+              Row(children: [
+                Icon(results[i]?['success'] == true ? Icons.check_circle : Icons.cancel,
+                    color: results[i]?['success'] == true ? Colors.green : Colors.red),
+                const SizedBox(width: 8),
+                Expanded(child: Text('${names[i]}: ${results[i]?['success'] == true ? "OK" : (results[i]?['className'] == "None" ? "NOT FOUND" : "NOT OK")}')),
+                if (results[i]?['success'] != true)
+                  TextButton(onPressed: () => Navigator.pop(dialog, i), child: const Text('Retake')),
+              ]),
+          ],
+        ),
+      ),
+      actions: [
+        ElevatedButton(onPressed: () => Navigator.pop(dialog), child: const Text('Done')),
+      ],
+    ),
+  );
+}
+
+/// Draws the boxes and makes the JPEGs (runs on a background isolate so the screen does not freeze).
+Map<String, Uint8List> _drawAndEncode(Map<String, dynamic> args) {
+  final decoded = img.decodeImage(args['bytes'] as Uint8List);
+  if (decoded == null) return {};
+  final Uint8List clean = img.encodeJpg(decoded, quality: 95);
+  final boxes = args['boxes'] as List<DetectionResult>;
+  final green = args['green'] as List<String>;
+  for (final det in boxes) {
+    final color = green.contains(det.className.toLowerCase().trim())
+        ? img.ColorRgb8(0, 200, 0)
+        : img.ColorRgb8(220, 0, 0);
+    final x1 = (det.bbox.left * decoded.width).toInt().clamp(0, decoded.width - 1);
+    final y1 = (det.bbox.top * decoded.height).toInt().clamp(0, decoded.height - 1);
+    final x2 = (det.bbox.right * decoded.width).toInt().clamp(0, decoded.width - 1);
+    final y2 = (det.bbox.bottom * decoded.height).toInt().clamp(0, decoded.height - 1);
+    for (int t = 0; t < 3; t++) {
+      img.drawRect(decoded, x1: x1 + t, y1: y1 + t, x2: x2 - t, y2: y2 - t, color: color);
+    }
+    DetectionResult.drawPolygonOnImage(decoded, det.polygon, color);
+    final label = '${det.className} ${(det.confidence * 100).toStringAsFixed(0)}%';
+    final labelY = (y1 - 20).clamp(0, decoded.height - 20);
+    img.fillRect(decoded, x1: x1, y1: labelY, x2: x1 + label.length * 8 + 6, y2: labelY + 18, color: color);
+    img.drawString(decoded, label, font: img.arial14, x: x1 + 3, y: labelY + 2, color: img.ColorRgb8(255, 255, 255));
+  }
+  return {
+    'full': img.encodeJpg(decoded, quality: 40),
+    'thumb': img.encodeJpg(img.copyResize(decoded, width: 480), quality: 15),
+    'clean': clean,
+  };
+}
+
+/// The same steps as a normal capture: detect and read, decide OK / NOT OK, save the pictures.
+/// It does not touch the screen; it returns the result for the task.
+Future<Map<String, dynamic>> inspectAndSave({
+  required String vin,
+  required String appName,
+  required String taskName,
+  required Uint8List bytes,
+  required img.Image? picture,
+  required Uint8List? pictureBytes,
+  required List<DetectionResult>? liveDetections,
+  required List<String> targetClasses,
+  required List<String> ignoredClasses,
+  required bool drawIgnored,
+  required bool Function(Map<String, DetectionResult?>, List<DetectionResult>) isPass,
+  required bool Function(List<DetectionResult>) isDefect,
+  required void Function(String) log,
+}) async {
+  final List<DetectionResult> detections = liveDetections ??
+      (picture != null
+          ? await ModelManager().predictImage(picture, orientedPngBytes: pictureBytes)
+          : await ModelManager().predictBytes(bytes));
+  if (liveDetections == null) log('Timings (ms): ${ModelManager().lastImageTimings}');
+  log('Detector now on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
+  final Uint8List? filteredJpg = picture != null ? ModelManager.filteredJpgFor(picture) : null;
+
+  final Map<String, DetectionResult?> found = {};
+  for (final wanted in targetClasses) {
+    final matches = detections.where((d) => d.className.toLowerCase().trim() == wanted.toLowerCase().trim()).toList()
+      ..sort((a, b) => b.confidence.compareTo(a.confidence));
+    found[wanted] = matches.isNotEmpty ? matches.first : null;
+    log('  [$wanted] ${found[wanted] == null ? "NOT FOUND" : "found"} | ocrMatch=${found[wanted]?.isOcrMatch} | read=${found[wanted]?.ocrCrnnText}');
+  }
+  final bool pass = isPass(found, detections);
+  final bool defect = isDefect(detections);
+  log('$taskName: ${pass ? "PASS" : "FAIL"}');
+
+  String? imagePath;
+  String? backupPath;
+  String? negativePath;
+  try {
+    final Stopwatch saving = Stopwatch()..start();
+    final PermissionStatus status = await Permission.photos.request();
+    if (!status.isGranted) await Permission.storage.request();
+
+    String safe(String text) => text.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    const String baseDir = '/storage/emulated/0/Pictures';
+    final imgDir = Directory('$baseDir/MAI/${safe(appName)}/Inspections/${safe(vin)}/${safe(taskName)}');
+    await imgDir.create(recursive: true);
+
+    final now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final String stamp = '${now.year}-${two(now.month)}-${two(now.day)}_${two(now.hour)}-${two(now.minute)}-${two(now.second)}';
+    final String badge = pass ? 'OK' : 'NOT_OK';
+    final String fileName = '${safe(taskName)}_${badge}_$stamp.jpg';
+
+    final jpgs = await compute(_drawAndEncode, <String, dynamic>{
+      'bytes': filteredJpg ?? pictureBytes ?? bytes,
+      'boxes': [
+        for (final d in detections)
+          if (drawIgnored || !ignoredClasses.any((c) => c.toLowerCase().trim() == d.className.toLowerCase().trim())) d
+      ],
+      'green': [for (final c in targetClasses) c.toLowerCase().trim()],
+    });
+
+    imagePath = '${imgDir.path}/$fileName';
+    await File(imagePath).writeAsBytes(jpgs['full'] ?? bytes, flush: true);
+
+    final appDir = await getApplicationSupportDirectory();
+    final backupDir = Directory('${appDir.path}/inspection_backups/${safe(vin)}/${safe(taskName)}');
+    await backupDir.create(recursive: true);
+    backupPath = '${backupDir.path}/$fileName';
+    await File(backupPath).writeAsBytes(jpgs['thumb'] ?? bytes, flush: true);
+
+    if (!pass && jpgs['clean'] != null) {
+      final negDir = Directory('${await CameraPrefs.negativeRoot(baseDir)}/MAI/${safe(appName)}/NegativeDataset/${safe(vin)}/${safe(taskName)}');
+      await negDir.create(recursive: true);
+      negativePath = '${negDir.path}/${defect ? "NOT_OK" : "None"}_$stamp.jpg';
+      await File(negativePath).writeAsBytes(jpgs['clean']!, flush: true);
+    }
+    log('Image saved in ${saving.elapsedMilliseconds} ms: $imagePath');
+  } catch (e) {
+    log('Image save FAILED: $e');
+  }
+
+  final String note = {% if ocr_enabled %}ModelManager.anyValueNote(found.values){% else %}''{% endif %};
+  return {
+    'className': pass ? 'OK$note' : (defect ? 'NOT OK$note' : 'None'),
+    'success': pass,
+    'imagePath': imagePath,
+    'backupImagePath': backupPath,
+    'negativeImagePath': negativePath,
+    'mandatoryResults': found.map((k, v) => MapEntry(k, v?.toJson())),
+    'detectionsJson': jsonEncode(detections.map((d) => d.toJson()).toList()),
+  };
+}
+
+/// Writes a log line when the screen freezes or draws very slowly, so lag can be compared.
+class LagMeter {
+  Timer? _timer;
+  TimingsCallback? _frames;
+
+  void start(void Function(String) log) {
+    DateTime last = DateTime.now();
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      final now = DateTime.now();
+      final int gap = now.difference(last).inMilliseconds;
+      last = now;
+      if (gap > 400) log('LAG: screen froze for $gap ms');
+    });
+    _frames = (List<FrameTiming> timings) {
+      for (final t in timings) {
+        final int draw = t.rasterDuration.inMilliseconds;
+        if (draw > 150) log('LAG: drawing one frame took $draw ms');
+      }
+    };
+    SchedulerBinding.instance.addTimingsCallback(_frames!);
+  }
+
+  void stop() {
+    _timer?.cancel();
+    if (_frames != null) SchedulerBinding.instance.removeTimingsCallback(_frames!);
+    _frames = null;
+  }
+}

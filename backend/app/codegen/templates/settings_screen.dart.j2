@@ -36,6 +36,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _tapToStart = true;
   String _orientation = 'auto';
   bool _useGpu = false;
+{% if debug_filter %}
+  bool _background = false;
+{% endif %}
   bool _debugDl = false;
   bool _unlocked = false;
   final TextEditingController _pw = TextEditingController();
@@ -67,6 +70,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final tts = await CameraPrefs.getTapToStart();
     final ori = await CameraPrefs.getInspectionOrientation();
     final gpu = (await SharedPreferences.getInstance()).getBool('use_gpu') ?? false;
+{% if debug_filter %}
+    final background = (await SharedPreferences.getInstance()).getBool('bg_capture') ?? false;
+    if (mounted) setState(() => _background = background);
+{% endif %}
     final vb = await ResultFeedback.getVibrate();
     final sd = await ResultFeedback.getSound();
     final tOk = await ResultFeedback.getCustomTone('ok');
@@ -386,6 +393,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 8),
+{% if debug_filter %}
+          Card(
+            child: SwitchListTile(
+              secondary: const Icon(Icons.layers, color: _crimson),
+              title: const Text('Process captures in background (test)', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: const Text('Take the photo and go to the next task at once. Reading and saving happen behind; all results are shown at the end.'),
+              value: _background,
+              activeColor: _crimson,
+              onChanged: (v) async {
+                setState(() => _background = v);
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.setBool('bg_capture', v);
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+{% endif %}
           Card(
             child: SwitchListTile(
               secondary: const Icon(Icons.speed, color: _crimson),

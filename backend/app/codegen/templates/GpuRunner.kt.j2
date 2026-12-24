@@ -1,0 +1,82 @@
+package {{ package_name }}
+
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.gpu.GpuDelegate
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/// Debug APK test: runs the main detector on the GPU, on ONE thread of its own.
+/// The GPU must be loaded and run on the same thread, and that thread must not be the screen's thread.
+class GpuRunner(messenger: BinaryMessenger) {
+    private val gpuThread = HandlerThread("gpu-model").apply { start() }
+    private val gpuHandler = Handler(gpuThread.looper)
+    private val screenHandler = Handler(Looper.getMainLooper())
+    private var interpreter: Interpreter? = null
+    private var delegate: GpuDelegate? = null
+
+    init {
+        MethodChannel(messenger, "{{ package_name }}/gpu").setMethodCallHandler { call, result ->
+            gpuHandler.post {
+                try {
+                    val answer: Any? = when (call.method) {
+                        "load" -> load(call.arguments as ByteArray)
+                        "run" -> run(call.arguments as ByteArray)
+                        "close" -> close()
+                        else -> null
+                    }
+                    screenHandler.post { result.success(answer) }
+                } catch (e: Throwable) {
+                    screenHandler.post { result.error("gpu", e.toString(), null) }
+                }
+            }
+        }
+    }
+
+    private fun direct(size: Int): ByteBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+
+    private fun load(model: ByteArray): Any? {
+        close()
+        val buffer = direct(model.size)
+        buffer.put(model)
+        buffer.rewind()
+        val options = GpuDelegate.Options()
+        options.setPrecisionLossAllowed(false) // same accuracy setting as before
+        val gpu = GpuDelegate(options)
+        delegate = gpu
+        interpreter = Interpreter(buffer, Interpreter.Options().addDelegate(gpu))
+        return null
+    }
+
+    /// Returns every output of the model as {shape, data}.
+    private fun run(inputBytes: ByteArray): Any {
+        val model = interpreter ?: throw IllegalStateException("the model is not loaded")
+        val input = direct(inputBytes.size)
+        input.put(inputBytes)
+        input.rewind()
+        val outputs = HashMap<Int, Any>()
+        for (i in 0 until model.outputTensorCount) {
+            outputs[i] = direct(model.getOutputTensor(i).numBytes())
+        }
+        model.runForMultipleInputsOutputs(arrayOf<Any>(input), outputs)
+        return (0 until model.outputTensorCount).map { i ->
+            val buffer = outputs[i] as ByteBuffer
+            buffer.rewind()
+            val data = ByteArray(buffer.remaining())
+            buffer.get(data)
+            mapOf("shape" to model.getOutputTensor(i).shape(), "data" to data)
+        }
+    }
+
+    private fun close(): Any? {
+        interpreter?.close()
+        interpreter = null
+        delegate?.close()
+        delegate = null
+        return null
+    }
+}
