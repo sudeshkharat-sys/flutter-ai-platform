@@ -205,6 +205,9 @@ PC_NAME = socket.gethostname()
 app = FastAPI()
 
 _lock = threading.Lock()
+# Excel files are slow to open and save, so they have their own lock. _lock stays for quick things only,
+# so a button on the dashboard never waits for a workbook.
+_excel_lock = threading.Lock()
 _paired_devices: dict[str, dict] = {}          # deviceId -> {secret, deviceName, appName, pairedAt}
 _pending_token: dict | None = None              # {token, expiresAt}
 _pairing_results: dict[str, dict] = {}          # token -> {deviceId, deviceName, appName} once paired
@@ -557,6 +560,37 @@ def _reconcile_master_data() -> dict:
     return {"manifestsUpdated": manifests_updated, "rowsUpdated": rows_updated, "modelsLoaded": len(variant_map)}
 
 
+_reconcile_wanted: set = set()  # "master" / "engine": received data still to be updated
+_reconcile_running = False
+
+
+def _reconcile_later(kind: str):
+    """Updates the already received rows in the background. Saving a row answers at once; several
+    saves in a row are done together."""
+    global _reconcile_running
+    with _lock:
+        _reconcile_wanted.add(kind)
+        if _reconcile_running:
+            return
+        _reconcile_running = True
+    threading.Thread(target=_reconcile_worker, daemon=True).start()
+
+
+def _reconcile_worker():
+    global _reconcile_running
+    while True:
+        with _lock:
+            if not _reconcile_wanted:
+                _reconcile_running = False
+                return
+            kind = _reconcile_wanted.pop()
+        try:
+            with _excel_lock:
+                _reconcile_master_data() if kind == "master" else _reconcile_engine_data()
+        except Exception as e:
+            print(f"[warn] could not update received rows with the new {kind} data: {e}")
+
+
 # Engine data -- the app's *other* master list (assets/engine_data.json,
 # built from EngineDataQueries the same way master_data.json is built from
 # MasterDataQueries). It's a completely separate lookup used by engine/OCR
@@ -884,7 +918,7 @@ def _append_to_master_excel(app_dir: Path, rows: list[dict]):
         return
     xlsx_path = app_dir / "data.xlsx"
     xlsx_path.parent.mkdir(parents=True, exist_ok=True)
-    with _lock:
+    with _excel_lock:
         _seed_master_from_legacy_device_excels(app_dir.name, xlsx_path)
         wb, ws = _open_or_migrate_master_workbook(xlsx_path)
         key_idx = {key: i for i, (_label, key) in enumerate(EXCEL_COLUMNS)}
@@ -1413,6 +1447,7 @@ def _build_devices_list(light: bool = False) -> list[dict]:
             "totalBytes": total_bytes,
             "lastReceivedAt": batch_dirs[-1].name if batch_dirs else None,
             "hidden": _hidden_devices.get(_hidden_key(device_name_safe, app_name_safe), False),
+            "deviceHidden": _hidden_devices.get(_hidden_key(device_name_safe, "*"), False),
         })
     result.sort(key=lambda d: d["pairedAt"], reverse=True)
     return result
@@ -1453,9 +1488,10 @@ async def api_admin_hide_device_data(request: Request, _: None = Depends(_requir
     app_name = str(body.get("appName", ""))
     hidden = bool(body.get("hidden", True))
     safe_device = _safe_name(device_name)
-    safe_app = _safe_name(app_name)
-    if not safe_device or not safe_app:
-        raise HTTPException(status_code=400, detail="deviceName and appName are required")
+    # No appName = the whole device, with every app on it (also apps it sends later).
+    safe_app = _safe_name(app_name) if app_name else "*"
+    if not device_name:
+        raise HTTPException(status_code=400, detail="deviceName is required")
 
     key = _hidden_key(safe_device, safe_app)
     with _lock:
@@ -1524,9 +1560,9 @@ async def api_admin_set_master_data(request: Request, _: None = Depends(_require
     with _lock:
         _master_data = normalized
         _save_master_data()
-        result = _reconcile_master_data()
+    _reconcile_later("master")
 
-    return {"status": "ok", "modelsLoaded": len(_master_data), **result}
+    return {"status": "ok", "modelsLoaded": len(_master_data)}
 
 
 @app.post("/api/admin/master-data/row")
@@ -1547,9 +1583,9 @@ async def api_admin_upsert_master_data_row(request: Request, _: None = Depends(_
         _master_data.append(row)
         _master_data.sort(key=lambda r: r["modelCode"])
         _save_master_data()
-        result = _reconcile_master_data()
+    _reconcile_later("master")
 
-    return {"status": "ok", "row": row, "modelsLoaded": len(_master_data), **result}
+    return {"status": "ok", "row": row, "modelsLoaded": len(_master_data)}
 
 
 @app.delete("/api/admin/master-data/row")
@@ -1589,9 +1625,9 @@ async def api_admin_set_engine_data(request: Request, _: None = Depends(_require
     with _lock:
         _engine_data = normalized
         _save_engine_data()
-        result = _reconcile_engine_data()
+    _reconcile_later("engine")
 
-    return {"status": "ok", "modelsLoaded": len(_engine_data), **result}
+    return {"status": "ok", "modelsLoaded": len(_engine_data)}
 
 
 @app.post("/api/admin/engine-data/row")
@@ -1608,9 +1644,9 @@ async def api_admin_upsert_engine_data_row(request: Request, _: None = Depends(_
         _engine_data.append(row)
         _engine_data.sort(key=lambda r: r["partNo"])
         _save_engine_data()
-        result = _reconcile_engine_data()
+    _reconcile_later("engine")
 
-    return {"status": "ok", "row": row, "modelsLoaded": len(_engine_data), **result}
+    return {"status": "ok", "row": row, "modelsLoaded": len(_engine_data)}
 
 
 @app.delete("/api/admin/engine-data/row")
@@ -2484,9 +2520,9 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
 
     <div class="card" style="display:block;padding:16px;">
-      <h3 style="margin:0 0 6px;">Hide Device Data</h3>
+      <h3 style="margin:0 0 6px;">Hide Device or App</h3>
       <p style="font-size:12px;color:var(--muted);margin:0 0 12px;max-width:640px;">
-        Hides a phone/app's data from the read-only Vault viewer -- e.g. a
+        Hides a whole device, or one app on it, from the read-only Vault viewer -- e.g. a
         test device whose data isn't meant for whoever's looking at the
         Vault. Nothing is deleted: it stays here in this dashboard as
         normal, and can be unhidden any time.
@@ -2852,7 +2888,7 @@ async function unmergeApp(fromAppSafe) {
   loadApps();
 }
 
-setInterval(() => { if (lastAppsData.length) loadApps(); }, 20000);
+setInterval(() => { if (lastAppsData.length && document.getElementById('tab-apps').classList.contains('active')) loadApps(); }, 20000);
 
 async function removeDevice(id, name) {
   if (!confirm(`Remove pairing for "${name}"? The phone will need to scan a new QR code to send data again.`)) return;
@@ -2903,7 +2939,7 @@ async function addMasterDataRow() {
     document.getElementById('mdNewCode').value = '';
     document.getElementById('mdNewPlatform').value = '';
     document.getElementById('mdNewDescription').value = '';
-    showToast(`Saved ${modelCode} -- ${d.rowsUpdated} received row(s) updated.`);
+    showToast(`Saved ${modelCode}. Received rows are updating in the background.`);
     loadMasterDataStatus();
   } catch (e) {
     alert('Could not save row: ' + e.message);
@@ -2951,7 +2987,7 @@ async function applyMasterData() {
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || r.status);
-    showToast(`Applied ${d.modelsLoaded} model(s) -- ${d.rowsUpdated} row(s) updated.`);
+    showToast(`Applied ${d.modelsLoaded} model(s) -- received rows are updating in the background.`);
     // Clear the paste box and file picker, and collapse the section back
     // down, so it's obvious the replace already went through -- leaving
     // the same JSON sitting there invited clicking "Replace All" again on
@@ -3014,7 +3050,7 @@ async function addEngineDataRow() {
     document.getElementById('edNewPartNo').value = '';
     document.getElementById('edNewModelName').value = '';
     document.getElementById('edNewDescription').value = '';
-    showToast(`Saved ${partNo} -- ${d.rowsUpdated} received row(s) updated.`);
+    showToast(`Saved ${partNo} -- received rows are updating in the background.`);
     loadEngineDataStatus();
   } catch (e) {
     alert('Could not save row: ' + e.message);
@@ -3062,7 +3098,7 @@ async function applyEngineData() {
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || r.status);
-    showToast(`Applied ${d.modelsLoaded} part(s) -- ${d.rowsUpdated} row(s) updated.`);
+    showToast(`Applied ${d.modelsLoaded} part(s) -- received rows are updating in the background.`);
     document.getElementById('engineDataInput').value = '';
     document.getElementById('engineDataFile').value = '';
     const details = document.getElementById('engineDataBulk');
@@ -3120,34 +3156,65 @@ async function loadAdminDeviceList() {
       el.innerHTML = '<div class="empty">No paired devices.</div>';
       return;
     }
-    el.innerHTML = devices.map(d => `
-      <div class="app-row">
-        <div class="a-info">
-          <div class="a-name">${d.deviceName} — ${d.appName}</div>
-          <div class="a-meta">${d.batchCount} send(s)${d.hidden ? ' • Hidden from Vault viewer' : ''}</div>
-        </div>
-        <button class="ghost" onclick="toggleHideDeviceData('${d.deviceName.replace(/'/g, "\\'")}', '${d.appName.replace(/'/g, "\\'")}', ${!d.hidden})">${d.hidden ? 'Unhide' : 'Hide from Viewer'}</button>
-      </div>
-    `).join('');
+    renderAdminDeviceList(devices);
   } catch (e) {
     el.innerHTML = '<div class="empty">Could not load devices.</div>';
   }
 }
 
-async function toggleHideDeviceData(deviceName, appName, hidden) {
+let adminDevices = [];
+
+// One block per device: a button for the whole device, then one for each app on it.
+function renderAdminDeviceList(devices) {
+  adminDevices = devices;
+  const byDevice = {};
+  devices.forEach((d, i) => (byDevice[d.deviceName] = byDevice[d.deviceName] || []).push({ ...d, i }));
+  document.getElementById('adminDeviceList').innerHTML = Object.keys(byDevice).sort().map(name => {
+    const apps = byDevice[name];
+    const off = apps[0].deviceHidden;
+    return `
+      <div class="app-row">
+        <div class="a-info">
+          <div class="a-name">${name}</div>
+          <div class="a-meta">Whole device • ${apps.length} app(s)${off ? ' • Hidden from Vault viewer' : ''}</div>
+        </div>
+        <button class="primary" onclick="toggleHide(this, ${apps[0].i}, true)">${off ? 'Unhide device' : 'Hide device'}</button>
+      </div>` + apps.map(d => `
+      <div class="app-row" style="margin-left:28px;">
+        <div class="a-info">
+          <div class="a-name">${d.appName}</div>
+          <div class="a-meta">${d.batchCount} send(s)${off ? ' • Hidden with the device' : (d.hidden ? ' • Hidden from Vault viewer' : '')}</div>
+        </div>
+        <button class="ghost" ${off ? 'disabled' : ''} onclick="toggleHide(this, ${d.i}, false)">${d.hidden ? 'Unhide app' : 'Hide app'}</button>
+      </div>`).join('');
+  }).join('');
+}
+
+async function toggleHide(button, index, wholeDevice) {
+  const d = adminDevices[index];
+  const hidden = !(wholeDevice ? d.deviceHidden : d.hidden);
+  const appName = wholeDevice ? '' : d.appName;
+  button.disabled = true;
+  button.textContent = 'Saving…';
   try {
     const r = await fetch('/api/admin/device-data/hide', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceName, appName, hidden }),
+      body: JSON.stringify({ deviceName: d.deviceName, appName, hidden }),
     });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.detail || r.status);
-    showToast((hidden ? 'Hidden ' : 'Unhidden ') + deviceName + ' from the Vault viewer');
-    loadAdminDeviceList();
+    const answer = await r.json();
+    if (!r.ok) throw new Error(answer.detail || r.status);
+    // show the change at once, without loading the whole list again
+    adminDevices.forEach(x => {
+      if (x.deviceName !== d.deviceName) return;
+      if (wholeDevice) x.deviceHidden = hidden;
+      else if (x.appName === d.appName) x.hidden = hidden;
+    });
+    showToast((hidden ? 'Hidden: ' : 'Unhidden: ') + (wholeDevice ? d.deviceName : d.appName + ' on ' + d.deviceName));
   } catch (e) {
     alert('Could not update: ' + e.message);
   }
+  renderAdminDeviceList(adminDevices);
 }
 
 async function loadStorage() {
@@ -4022,7 +4089,7 @@ function handleNewEvents(events) {
 loadDevices();
 loadApps();
 checkStorageBanner();
-setInterval(loadDevices, 15000);
+setInterval(() => { if (document.getElementById('tab-devices').classList.contains('active')) loadDevices(); }, 15000);
 setInterval(pollEvents, 3000);
 </script>
 </body>

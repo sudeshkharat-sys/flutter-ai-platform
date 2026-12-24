@@ -423,6 +423,11 @@ def _load_hidden() -> set[tuple[str, str]]:
     return out
 
 
+def _is_hidden(hidden: set, device_safe: str, app_safe: str) -> bool:
+    """Hidden on its own, or because the whole device is hidden ("*")."""
+    return (device_safe, app_safe) in hidden or (device_safe, "*") in hidden
+
+
 def _app_master_dir(app_name: str) -> Path:
     """Where an app's aggregated master workbook lives -- must match
     receiver.py's _app_master_dir exactly, since this viewer reads the
@@ -454,7 +459,7 @@ def _list_groups() -> list[dict]:
         for app_dir in sorted(device_dir.iterdir()):
             if not app_dir.is_dir():
                 continue
-            if (device_dir.name, app_dir.name) in hidden:
+            if _is_hidden(hidden, device_dir.name, app_dir.name):
                 continue
             batch_dirs = sorted([p for p in app_dir.iterdir() if p.is_dir()])
             xlsx_path = _app_master_dir(app_dir.name) / "data.xlsx"
@@ -664,7 +669,7 @@ def api_data(device: str, appName: str, _: None = Depends(_require_session)):
     receiver.py's own dashboard uses (fetch once per device, then filter,
     chart, and group entirely client-side), so filtering/charting/expand-
     collapse all react instantly without a round trip per keystroke."""
-    if (_safe_name(device), _safe_name(appName)) in _load_hidden():
+    if _is_hidden(_load_hidden(), _safe_name(device), _safe_name(appName)):
         raise HTTPException(status_code=404, detail="Not found")
     rows = _annotate_rescans(_flatten_rows(device, appName))
     truncated = len(rows) > MAX_ROWS_RETURNED
@@ -684,7 +689,7 @@ def _device_dirs_for_app(app_name_safe: str) -> list[str]:
     for device_dir in DATA_DIR.iterdir():
         if not device_dir.is_dir() or device_dir.name == "_master":
             continue
-        if (device_dir.name, app_name_safe) in hidden:
+        if _is_hidden(hidden, device_dir.name, app_name_safe):
             continue
         if (device_dir / app_name_safe).exists():
             devices.append(device_dir.name)
@@ -804,7 +809,7 @@ def api_storage(_: None = Depends(_require_session)):
         for app_dir in sorted(device_dir.iterdir()):
             if not app_dir.is_dir():
                 continue
-            if (device_dir.name, app_dir.name) in hidden:
+            if _is_hidden(hidden, device_dir.name, app_dir.name):
                 continue
             batches = []
             for batch_dir in sorted(app_dir.iterdir(), reverse=True):
@@ -855,7 +860,7 @@ def api_app_data(appName: str, startDate: str = "", endDate: str = "", _: None =
 
 @app.get("/api/image")
 async def api_image(device: str, appName: str, batch: str, rel: str, _: None = Depends(_require_session)):
-    if (_safe_name(device), _safe_name(appName)) in _load_hidden():
+    if _is_hidden(_load_hidden(), _safe_name(device), _safe_name(appName)):
         raise HTTPException(status_code=404, detail="Not found")
     rel_path = f"{_safe_name(device)}/{_safe_name(appName)}/{batch}/{rel}"
     target = _resolve_under_data_dir(rel_path)
@@ -886,7 +891,10 @@ async def download_master_excel(appName: str, device: str = "", _: None = Depend
         raise HTTPException(status_code=404, detail="No data received yet")
 
     hidden = _load_hidden()
-    app_has_hidden_device = any(app == app_name_safe for _dev, app in hidden)
+    app_has_hidden_device = any(
+        app == app_name_safe or (app == "*" and (DATA_DIR / dev / app_name_safe).exists())
+        for dev, app in hidden
+    )
     if not app_has_hidden_device:
         return FileResponse(xlsx_path, filename=f"{app_name_safe}.xlsx")
 
