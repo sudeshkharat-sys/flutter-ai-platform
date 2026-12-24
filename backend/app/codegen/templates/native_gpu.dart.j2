@@ -5,15 +5,16 @@ import 'package:flutter/services.dart';
 class NativeGpu {
   static const MethodChannel _channel = MethodChannel('{{ package_name }}/gpu');
 
-  static Future<void> load(Uint8List model) => _channel.invokeMethod('load', model);
+  static Future<void> load(String key, Uint8List model) =>
+      _channel.invokeMethod('load', <String, Object>{'key': key, 'model': model});
 
   static Future<void> close() => _channel.invokeMethod('close');
 
   /// Called from a background isolate, so it needs the [token] of the main isolate.
-  static Future<List<dynamic>> run(Float32List input, RootIsolateToken token) async {
+  static Future<List<dynamic>> run(String key, Float32List input, RootIsolateToken token) async {
     BackgroundIsolateBinaryMessenger.ensureInitialized(token);
     final bytes = input.buffer.asUint8List(input.offsetInBytes, input.lengthInBytes);
-    final outputs = await _channel.invokeMethod<List<dynamic>>('run', bytes);
+    final outputs = await _channel.invokeMethod<List<dynamic>>('run', <String, Object>{'key': key, 'input': bytes});
     return outputs!;
   }
 }

@@ -36,6 +36,18 @@ class _LetterboxResult {
   const _LetterboxResult(this.buffer, this.padX, this.padY, this.unpadW, this.unpadH);
 }
 
+{% if debug_filter %}
+/// One detector that stays loaded. A photo still being read in the background keeps its own model,
+/// so the next task can switch to another one without waiting.
+class LoadedModel {
+  final String path;
+  final Interpreter interpreter;
+  final List<String> labels;
+  bool onGpu = false;
+  LoadedModel(this.path, this.interpreter, this.labels);
+}
+
+{% endif %}
 class ModelManager {
   static final ModelManager _instance = ModelManager._internal();
   factory ModelManager() => _instance;
@@ -2023,7 +2035,7 @@ class ModelManager {
   /// picture, the native GPU thread runs the model and the isolate reads the boxes: the screen is never used.
   /// Any GPU failure goes back to the CPU (whose interpreter is always loaded).
   Future<R> _detect<R>(FutureOr<R> Function(Map<String, dynamic>) run, Map<String, dynamic> args) async {
-    if (gpuActive) {
+    if (_gpuOn && (_models[args['modelKey']]?.onGpu ?? false)) {
       try {
         if (!_gpuProven) await _markGpuTrying(true);
         final R result = await compute(run, <String, dynamic>{...args, 'gpuToken': RootIsolateToken.instance!});
@@ -2044,12 +2056,25 @@ class ModelManager {
   }
 
   void _closeGpu() {
-    if (gpuActive) NativeGpu.close();
+    if (_gpuOn) NativeGpu.close();
+    _gpuOn = false;
     gpuActive = false;
+    for (final m in _models.values) {
+      m.onGpu = false;
+    }
   }
 
-  static Future<_RawOutput?> _runOnNativeGpu(Float32List input, RootIsolateToken token) async {
-    final List<dynamic> outputs = await NativeGpu.run(input, token);
+  void _closeModels() {
+    _closeGpu();
+    for (final m in _models.values) {
+      m.interpreter.close();
+    }
+    _models.clear();
+    _interpreter = null;
+  }
+
+  static Future<_RawOutput?> _runOnNativeGpu(Float32List input, RootIsolateToken token, String key) async {
+    final List<dynamic> outputs = await NativeGpu.run(key, input, token);
     List<dynamic>? det;
     List<int>? detShape;
     List<dynamic>? protos;
@@ -2119,6 +2144,10 @@ class ModelManager {
     _clsInterpreter = null;
     _clsLoadTried = false;
 {% endif %}
+{% if debug_filter %}
+    await _lastJob; // no model may be in use while they are closed
+    _closeModels();
+{% endif %}
     _currentModelPath = null;
     await loadModel(path, labels);
   }
@@ -2134,6 +2163,67 @@ class ModelManager {
 
   String? get currentModelPath => _currentModelPath;
 
+{% if debug_filter %}
+  final Map<String, LoadedModel> _models = <String, LoadedModel>{};
+  bool _gpuOn = false; // the Settings switch, as read at the last load
+
+  LoadedModel? get currentModel => _models[_currentModelPath];
+
+  /// Not queued behind photo reading: loading another model does not touch the one in use.
+  Future<void> loadModel(String modelPath, String labelsPath) => _loadModel(modelPath, labelsPath);
+
+  Future<void> _loadModel(String modelPath, String labelsPath) async {
+    final bool wantGpu = await _wantsGpu();
+    LoadedModel? model = _models[modelPath];
+    if (model == null) {
+      _isLoaded = false;
+      List<String> labels = [];
+      try {
+        final labelsData = await rootBundle.loadString(labelsPath);
+        labels = labelsData.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+      } catch (e) {
+        debugPrint('Error loading labels: $e');
+      }
+      try {
+        model = LoadedModel(modelPath, await Interpreter.fromAsset(modelPath, options: _cpuOptions()), labels);
+      } catch (e) {
+        debugPrint('Error loading model: $e');
+        return;
+      }
+      _models[modelPath] = model;
+    }
+
+    if (!wantGpu) {
+      if (_gpuOn) _closeGpu();
+      if (!_gpuFailed) gpuNote = '';
+    } else {
+      _gpuOn = true;
+      if (!model.onGpu) {
+        gpuNote = '';
+        try {
+          if (!_gpuProven) await _markGpuTrying(true);
+          final data = await rootBundle.load(modelPath);
+          await NativeGpu.load(modelPath, data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+          model.onGpu = true;
+        } catch (e) {
+          gpuNote = 'GPU could not load the model ($e) -- using CPU';
+          debugPrint(gpuNote);
+          await _markGpuTrying(false);
+        }
+      }
+    }
+    gpuActive = _gpuOn && model.onGpu;
+    if (gpuActive) gpuNote = '(native thread)';
+
+    _interpreter = model.interpreter;
+    _labels = model.labels;
+    _currentModelPath = modelPath;
+    _currentLabelsPath = labelsPath;
+    _isLoaded = true;
+    debugPrint('Model ready: $modelPath with ${_labels.length} labels');
+  }
+
+{% else %}
   Future<void> loadModel(String modelPath, String labelsPath) => _oneByOne(() => _loadModel(modelPath, labelsPath));
 
   Future<void> _loadModel(String modelPath, String labelsPath) async {
@@ -2216,6 +2306,8 @@ class ModelManager {
     debugPrint('Model loaded: $modelPath with ${_labels.length} labels');
   }
 
+{% endif %}
+
 {% if ocr_use_charonly_detector %}
   Future<void> loadCharOnlyDetector(String modelPath, String labelsPath) async {
     if (_charOnlyLoaded) return;
@@ -2237,9 +2329,10 @@ class ModelManager {
 
   void dispose() {
 {% if debug_filter %}
-    _closeGpu();
-{% endif %}
+    _closeModels();
+{% else %}
     _interpreter?.close();
+{% endif %}
     _isLoaded = false;
 {% if classifier_enabled %}
     _clsInterpreter?.close();
@@ -2348,11 +2441,20 @@ class ModelManager {
   /// [orientedPngBytes] when the caller already has it (e.g. from the
   /// blur check) to avoid a redundant re-encode -- otherwise it's encoded
   /// here.
-  Future<List<DetectionResult>> predictImage(img.Image orientedImage, {Uint8List? orientedPngBytes}) =>
-      _oneByOne(() => _predictImage(orientedImage, orientedPngBytes: orientedPngBytes));
+  Future<List<DetectionResult>> predictImage(img.Image orientedImage, {Uint8List? orientedPngBytes{% if debug_filter %}, LoadedModel? model{% endif %}}) =>
+      _oneByOne(() => _predictImage(orientedImage, orientedPngBytes: orientedPngBytes{% if debug_filter %}, model: model{% endif %}));
 
-  Future<List<DetectionResult>> _predictImage(img.Image orientedImage, {Uint8List? orientedPngBytes}) async {
+  Future<List<DetectionResult>> _predictImage(img.Image orientedImage, {Uint8List? orientedPngBytes{% if debug_filter %}, LoadedModel? model{% endif %}}) async {
+{% if debug_filter %}
+    final LoadedModel? picked = model ?? (_isLoaded ? currentModel : null);
+    if (picked == null) return [];
+    final Interpreter detector = picked.interpreter;
+    final List<String> detectorLabels = picked.labels;
+{% else %}
     if (!_isLoaded || _interpreter == null) return [];
+    final Interpreter detector = _interpreter!;
+    final List<String> detectorLabels = _labels;
+{% endif %}
 
     // JPEG q92 rather than lossless PNG: this is a full-resolution frame that
     // only ever gets resized down to the model's input size, so PNG's much
@@ -2370,8 +2472,11 @@ class ModelManager {
     final swImg = Stopwatch()..start();
     final detections = await _detect(_runInferencePng, {
       'pngBytes': pngBytes,
-      'interpreter_address': _interpreter!.address,
-      'labels': _labels,
+      'interpreter_address': detector.address,
+      'labels': detectorLabels,
+{% if debug_filter %}
+      'modelKey': picked.path,
+{% endif %}
       'inputSize': {{ input_size }},
       'threshold': confidenceThreshold,
     });
@@ -2439,21 +2544,34 @@ class ModelManager {
 
   /// Fallback path: accepts raw JPEG bytes when a pre-decoded image is not
   /// available. Decodes + EXIF-corrects internally before inference.
-  Future<List<DetectionResult>> predictBytes(Uint8List bytes) => _oneByOne(() => _predictBytes(bytes));
+  Future<List<DetectionResult>> predictBytes(Uint8List bytes{% if debug_filter %}, {LoadedModel? model}{% endif %}) =>
+      _oneByOne(() => _predictBytes(bytes{% if debug_filter %}, model: model{% endif %}));
 
-  Future<List<DetectionResult>> _predictBytes(Uint8List bytes) async {
+  Future<List<DetectionResult>> _predictBytes(Uint8List bytes{% if debug_filter %}, {LoadedModel? model}{% endif %}) async {
+{% if debug_filter %}
+    final LoadedModel? picked = model ?? (_isLoaded ? currentModel : null);
+    if (picked == null) return [];
+    final Interpreter detector = picked.interpreter;
+    final List<String> detectorLabels = picked.labels;
+{% else %}
     if (!_isLoaded || _interpreter == null) return [];
+    final Interpreter detector = _interpreter!;
+    final List<String> detectorLabels = _labels;
+{% endif %}
 
     if (hasLightFilter) {
       // decode once, then use the same path as predictImage (it applies the filter)
       final decodedFlat = img.decodeImage(bytes);
-      if (decodedFlat != null) return _predictImage(img.bakeOrientation(decodedFlat));
+      if (decodedFlat != null) return _predictImage(img.bakeOrientation(decodedFlat){% if debug_filter %}, model: picked{% endif %});
     }
 
     final detections = await _detect(_runInferenceBytes, {
       'bytes': bytes,
-      'interpreter_address': _interpreter!.address,
-      'labels': _labels,
+      'interpreter_address': detector.address,
+      'labels': detectorLabels,
+{% if debug_filter %}
+      'modelKey': picked.path,
+{% endif %}
       'inputSize': {{ input_size }},
       'threshold': confidenceThreshold,
     });
@@ -2566,6 +2684,9 @@ class ModelManager {
       ...frame,
       'interpreter_address': _interpreter!.address,
       'labels': _labels,
+{% if debug_filter %}
+      'modelKey': _currentModelPath,
+{% endif %}
       'inputSize': {{ input_size }},
       'threshold': confidenceThreshold,
       'saveInput': saveNextInput,
@@ -2748,7 +2869,7 @@ class ModelManager {
     t?['prep'] = sw.elapsedMilliseconds;
     sw.reset();
     final raw = {% if debug_filter %}args['gpuToken'] != null
-        ? await _runOnNativeGpu(input, args['gpuToken'] as RootIsolateToken)
+        ? await _runOnNativeGpu(input, args['gpuToken'] as RootIsolateToken, args['modelKey'] as String)
         : {% endif %}_runModel(interpreter, input, fast: t != null);
     t?['run'] = sw.elapsedMilliseconds;
     if (raw == null) return [];
@@ -2791,7 +2912,7 @@ class ModelManager {
 {% endif %}
 
     final raw = {% if debug_filter %}args['gpuToken'] != null
-        ? await _runOnNativeGpu(input, args['gpuToken'] as RootIsolateToken)
+        ? await _runOnNativeGpu(input, args['gpuToken'] as RootIsolateToken, args['modelKey'] as String)
         : {% endif %}_runModel(interpreter, input);
     if (raw == null) return [];
     final detections = _parseGenericYolo(raw.output[0], labels, threshold, inputSize, raw.shape,

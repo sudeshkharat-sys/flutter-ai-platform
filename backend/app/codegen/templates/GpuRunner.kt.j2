@@ -16,16 +16,16 @@ class GpuRunner(messenger: BinaryMessenger) {
     private val gpuThread = HandlerThread("gpu-model").apply { start() }
     private val gpuHandler = Handler(gpuThread.looper)
     private val screenHandler = Handler(Looper.getMainLooper())
-    private var interpreter: Interpreter? = null
-    private var delegate: GpuDelegate? = null
+    private val models = HashMap<String, Interpreter>() // one per model, by its asset path
+    private val delegates = ArrayList<GpuDelegate>()
 
     init {
         MethodChannel(messenger, "{{ package_name }}/gpu").setMethodCallHandler { call, result ->
             gpuHandler.post {
                 try {
                     val answer: Any? = when (call.method) {
-                        "load" -> load(call.arguments as ByteArray)
-                        "run" -> run(call.arguments as ByteArray)
+                        "load" -> load(call.argument<String>("key")!!, call.argument<ByteArray>("model")!!)
+                        "run" -> run(call.argument<String>("key")!!, call.argument<ByteArray>("input")!!)
                         "close" -> close()
                         else -> null
                     }
@@ -39,22 +39,27 @@ class GpuRunner(messenger: BinaryMessenger) {
 
     private fun direct(size: Int): ByteBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
 
-    private fun load(model: ByteArray): Any? {
-        close()
+    private fun load(key: String, model: ByteArray): Any? {
+        if (models.containsKey(key)) return null
         val buffer = direct(model.size)
         buffer.put(model)
         buffer.rewind()
         val options = GpuDelegate.Options()
         options.setPrecisionLossAllowed(false) // same accuracy setting as before
         val gpu = GpuDelegate(options)
-        delegate = gpu
-        interpreter = Interpreter(buffer, Interpreter.Options().addDelegate(gpu))
+        try {
+            models[key] = Interpreter(buffer, Interpreter.Options().addDelegate(gpu))
+        } catch (e: Throwable) {
+            gpu.close()
+            throw e
+        }
+        delegates.add(gpu)
         return null
     }
 
     /// Returns every output of the model as {shape, data}.
-    private fun run(inputBytes: ByteArray): Any {
-        val model = interpreter ?: throw IllegalStateException("the model is not loaded")
+    private fun run(key: String, inputBytes: ByteArray): Any {
+        val model = models[key] ?: throw IllegalStateException("the model is not loaded")
         val input = direct(inputBytes.size)
         input.put(inputBytes)
         input.rewind()
@@ -73,10 +78,10 @@ class GpuRunner(messenger: BinaryMessenger) {
     }
 
     private fun close(): Any? {
-        interpreter?.close()
-        interpreter = null
-        delegate?.close()
-        delegate = null
+        models.values.forEach { it.close() }
+        models.clear()
+        delegates.forEach { it.close() }
+        delegates.clear()
         return null
     }
 }

@@ -69,34 +69,131 @@ Map<String, dynamic> waitingResult() => {
       'detectionsJson': jsonEncode([]),
     };
 
-/// Shows OK / NOT OK of every task. Returns the task number to retake, or null when done.
+/// Full results screen of all tasks. Returns the task number to retake, or null on SUBMIT.
 Future<int?> showBackgroundSummary(BuildContext context, List<String> names, Map<int, dynamic> results) {
-  return showDialog<int?>(
-    context: context,
-    barrierDismissible: false,
-    builder: (dialog) => AlertDialog(
-      title: const Text('Results'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < names.length; i++)
-              Row(children: [
-                Icon(results[i]?['success'] == true ? Icons.check_circle : Icons.cancel,
-                    color: results[i]?['success'] == true ? Colors.green : Colors.red),
-                const SizedBox(width: 8),
-                Expanded(child: Text('${names[i]}: ${results[i]?['success'] == true ? "OK" : (results[i]?['className'] == "None" ? "NOT FOUND" : "NOT OK")}')),
-                if (results[i]?['success'] != true)
-                  TextButton(onPressed: () => Navigator.pop(dialog, i), child: const Text('Retake')),
-              ]),
+  return Navigator.push<int?>(
+    context,
+    MaterialPageRoute<int?>(builder: (_) => _ResultsPage(names: names, results: results)),
+  );
+}
+
+class _ResultsPage extends StatelessWidget {
+  final List<String> names;
+  final Map<int, dynamic> results;
+  const _ResultsPage({required this.names, required this.results});
+
+  static const Color _crimson = Color(0xFFDC143C);
+
+  bool _ok(int i) => results[i]?['success'] == true;
+
+  String _label(int i) => _ok(i) ? 'OK' : (results[i]?['className'] == 'None' ? 'NOT FOUND' : 'NOT OK');
+
+  Future<void> _submit(BuildContext context) async {
+    final int bad = [for (var i = 0; i < names.length; i++) i].where((i) => !_ok(i)).length;
+    if (bad > 0) {
+      final bool? sure = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text('$bad task(s) not OK'),
+          content: const Text('Submit anyway, or go back and retake?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('GO BACK')),
+            TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('SUBMIT ANYWAY')),
           ],
         ),
+      );
+      if (sure != true) return;
+    }
+    if (context.mounted) Navigator.pop(context);
+  }
+
+  Widget _card(BuildContext context, int i) {
+    final Color color = _ok(i) ? Colors.green : Colors.red;
+    final String? image = results[i]?['imagePath'] as String?;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.6), width: _ok(i) ? 1 : 2),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))],
       ),
-      actions: [
-        ElevatedButton(onPressed: () => Navigator.pop(dialog), child: const Text('Done')),
-      ],
-    ),
-  );
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(_ok(i) ? Icons.check_circle : Icons.cancel, color: color, size: 26),
+          const SizedBox(width: 10),
+          Expanded(child: Text(names[i], style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
+            child: Text(_label(i), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+          ),
+        ]),
+        if (image != null) ...[
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.file(File(image), height: 180, fit: BoxFit.contain, cacheHeight: 540),
+          ),
+        ],
+        const SizedBox(height: 10),
+        ElevatedButton.icon(
+          onPressed: () => Navigator.pop(context, i),
+          icon: const Icon(Icons.camera_alt),
+          label: const Text('RETAKE', style: TextStyle(fontWeight: FontWeight.bold)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: _ok(i) ? Colors.white : _crimson,
+            foregroundColor: _ok(i) ? _crimson : Colors.white,
+            side: const BorderSide(color: _crimson),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The phone's back button must not skip this screen: use RETAKE or SUBMIT.
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFFFF5F5),
+        body: SafeArea(
+          child: Column(children: [
+            Container(
+              width: double.infinity,
+              height: 72,
+              alignment: Alignment.center,
+              color: _crimson,
+              child: const Text('SCAN RESULTS',
+                  style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: names.length,
+                itemBuilder: (context, i) => _card(context, i),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => _submit(context),
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green, padding: const EdgeInsets.symmetric(vertical: 16)),
+                  child: const Text('SUBMIT', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 /// Draws the boxes and makes the JPEGs (runs on a background isolate so the screen does not freeze).
@@ -140,6 +237,7 @@ Future<Map<String, dynamic>> inspectAndSave({
   required img.Image? picture,
   required Uint8List? pictureBytes,
   required List<DetectionResult>? liveDetections,
+  required LoadedModel? model,
   required List<String> targetClasses,
   required List<String> ignoredClasses,
   required bool drawIgnored,
@@ -149,8 +247,8 @@ Future<Map<String, dynamic>> inspectAndSave({
 }) async {
   final List<DetectionResult> detections = liveDetections ??
       (picture != null
-          ? await ModelManager().predictImage(picture, orientedPngBytes: pictureBytes)
-          : await ModelManager().predictBytes(bytes));
+          ? await ModelManager().predictImage(picture, orientedPngBytes: pictureBytes, model: model)
+          : await ModelManager().predictBytes(bytes, model: model));
   if (liveDetections == null) log('Timings (ms): ${ModelManager().lastImageTimings}');
   log('Detector now on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
   final Uint8List? filteredJpg = picture != null ? ModelManager.filteredJpgFor(picture) : null;

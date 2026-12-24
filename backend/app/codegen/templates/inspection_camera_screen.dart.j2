@@ -330,10 +330,9 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       final task = widget.tasks[_currentIndex];
       _addLog("Loading Task: ${task['name']}");
 {% if debug_filter %}
-      // Another model or filter: the photos still in the line need the old one, so finish them first.
-      if (_queue.pending > 0 &&
-          (task['tflite_path'] != ModelManager().currentModelPath ||
-              (task['light_filter'] ?? 'none').toString() != ModelManager.lightFilter)) {
+      // Another light filter: the photos still in the line need the old one, so finish them first.
+      // (Another model needs no wait: every model stays loaded.)
+      if (_queue.pending > 0 && (task['light_filter'] ?? 'none').toString() != ModelManager.lightFilter) {
         await _queue.waitAll();
       }
 {% endif %}
@@ -1009,6 +1008,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         : all.where((c) => !mandatory.any((m) => key(m) == key(c)) && !ignored.any((i) => key(i) == key(c))).toList();
     final String taskName = (task['name'] as String?) ?? 'task';
 
+    final LoadedModel? model = ModelManager().currentModel; // this task's model, kept for its photo
     _results[index] = waitingResult();
     _queue.add(taskName, () async {
       _results[index] = await inspectAndSave(
@@ -1019,6 +1019,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
         picture: picture,
         pictureBytes: pictureBytes,
         liveDetections: liveDetections,
+        model: model,
         targetClasses: targets,
         ignoredClasses: ignored,
         drawIgnored: true,
