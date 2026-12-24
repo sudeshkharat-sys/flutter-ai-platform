@@ -104,7 +104,7 @@ def build_day_message(settings, day):
         print("WARNING: all zero for this day. Check: (1) is this the right day? The mail is for YESTERDAY "
               "unless you give a date or --today; (2) has the viewer PC received the data for that day "
               "(open the viewer and look at that date)? (3) is this the same viewer address as your normal one? "
-              "(shift C, 00:00-07:00, counts with the day before).")
+              "(night shift after midnight counts with the day before).")
         log_line(f"WARN all zero for {day} ({len(apps)} apps) from {base}")
     print(f"Getting the Excel ({summary['notokRows']} NOT OK rows) ...")
     excel = opener.open(base + "/download/daily-excel" + query, timeout=600).read()

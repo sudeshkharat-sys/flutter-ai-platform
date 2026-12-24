@@ -1507,6 +1507,61 @@ async def api_admin_hide_device_data(request: Request, _: None = Depends(_requir
     return {"status": "ok", "deviceName": device_name, "appName": app_name, "hidden": hidden}
 
 
+def _shown_app_list() -> list[dict]:
+    """Every app name the Vault viewer can show, from the data on disk (so phones that are no
+    longer paired count too). Apps with the same shown name are one entry."""
+    found: dict[str, dict] = {}
+    if DATA_DIR.exists():
+        for device_dir in DATA_DIR.iterdir():
+            if not device_dir.is_dir() or device_dir.name.startswith("_"):
+                continue
+            for app_dir in device_dir.iterdir():
+                if not app_dir.is_dir():
+                    continue
+                shown = _app_display_names.get(app_dir.name) or app_dir.name
+                # same name with spaces, "_" or "-", in any letter case
+                key = " ".join(shown.replace("_", " ").replace("-", " ").lower().split())
+                entry = found.setdefault(key, {"name": shown, "apps": set(), "devices": set()})
+                entry["apps"].add(app_dir.name)
+                entry["devices"].add(device_dir.name)
+    return [
+        {
+            "name": e["name"],
+            "apps": sorted(e["apps"]),
+            "deviceCount": len(e["devices"]),
+            "hidden": all(_hidden_devices.get(_hidden_key("*", a), False) for a in e["apps"]),
+        }
+        for _key, e in sorted(found.items())
+    ]
+
+
+@app.get("/api/admin/apps")
+def api_admin_apps(_: None = Depends(_require_local)):
+    return _shown_app_list()
+
+
+@app.post("/api/admin/app/hide")
+async def api_admin_hide_app(request: Request, _: None = Depends(_require_local)):
+    """Hides (or shows again) apps in the Vault viewer on every device, also on phones paired later.
+    Nothing is deleted."""
+    body = await request.json()
+    apps = [_safe_name(str(a)) for a in body.get("apps", []) if str(a).strip()]
+    hidden = bool(body.get("hidden", True))
+    if not apps:
+        raise HTTPException(status_code=400, detail="apps is required")
+    with _lock:
+        for app_safe in apps:
+            if hidden:
+                _hidden_devices[_hidden_key("*", app_safe)] = True
+            else:
+                _hidden_devices.pop(_hidden_key("*", app_safe), None)
+        try:
+            _save_hidden_devices()
+        except RuntimeError as e:
+            raise HTTPException(status_code=500, detail=str(e))
+    return {"status": "ok", "apps": apps, "hidden": hidden}
+
+
 @app.get("/api/admin/app-display-names")
 async def api_admin_get_app_display_names(_: None = Depends(_require_local)):
     return _app_display_names
@@ -2519,6 +2574,15 @@ DASHBOARD_HTML = """<!doctype html>
       <div id="adminAppNameList"><div class="empty">Loading…</div></div>
     </div>
 
+    <div class="card" style="display:block;padding:16px;margin-bottom:18px;">
+      <h3 style="margin:0 0 6px;">Hide App (all devices)</h3>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px;max-width:640px;">
+        Hides an app from the Vault viewer on every device that has it, listed by the name
+        the viewer shows. Nothing is deleted.
+      </p>
+      <div id="adminHideAppList"><div class="empty">Loading…</div></div>
+    </div>
+
     <div class="card" style="display:block;padding:16px;">
       <h3 style="margin:0 0 6px;">Hide Device or App</h3>
       <p style="font-size:12px;color:var(--muted);margin:0 0 12px;max-width:640px;">
@@ -2659,7 +2723,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
     if (btn.dataset.tab === 'storage') { loadStorage(); loadNegativeDataset(); }
     if (btn.dataset.tab === 'apps') loadApps();
-    if (btn.dataset.tab === 'admin') { loadMasterDataStatus(); loadEngineDataStatus(); loadAdminDeviceList(); }
+    if (btn.dataset.tab === 'admin') { loadMasterDataStatus(); loadEngineDataStatus(); loadAdminDeviceList(); loadAdminHideApps(); }
   });
 });
 
@@ -3141,9 +3205,49 @@ async function saveAppDisplayName(i, appName) {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || r.status);
     showToast(displayName.trim() ? 'Viewer will show "' + d.displayName + '"' : 'Display name cleared');
+    loadAdminHideApps();
   } catch (e) {
     alert('Could not save: ' + e.message);
   }
+}
+
+let adminHideApps = [];
+
+async function loadAdminHideApps() {
+  const el = document.getElementById('adminHideAppList');
+  try {
+    adminHideApps = await (await fetch('/api/admin/apps')).json();
+    if (!adminHideApps.length) { el.innerHTML = '<div class="empty">No apps yet.</div>'; return; }
+    el.innerHTML = adminHideApps.map((a, i) => `
+      <div class="app-row">
+        <div class="a-info">
+          <div class="a-name">${a.name}</div>
+          <div class="a-meta">On ${a.deviceCount} device(s)${a.hidden ? ' • Hidden from Vault viewer' : ''}</div>
+        </div>
+        <button class="${a.hidden ? 'primary' : 'ghost'}" onclick="toggleHideApp(this, ${i})">${a.hidden ? 'Unhide on all' : 'Hide on all'}</button>
+      </div>`).join('');
+  } catch (e) {
+    el.innerHTML = '<div class="empty">Could not load apps.</div>';
+  }
+}
+
+async function toggleHideApp(button, index) {
+  const a = adminHideApps[index];
+  button.disabled = true;
+  button.textContent = 'Saving…';
+  try {
+    const r = await fetch('/api/admin/app/hide', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apps: a.apps, hidden: !a.hidden }),
+    });
+    const answer = await r.json();
+    if (!r.ok) throw new Error(answer.detail || r.status);
+    showToast((a.hidden ? 'Unhidden: ' : 'Hidden: ') + a.name);
+  } catch (e) {
+    alert('Could not update: ' + e.message);
+  }
+  loadAdminHideApps();
 }
 
 async function loadAdminDeviceList() {
@@ -3574,7 +3678,11 @@ function clearFilters() {
 // so it's counted against the previous day here without changing anything
 // that's actually displayed or stored.
 function shiftGroupDate(row) {
-  if (row.shift !== 'C' || !row.date) return row.date;
+  // Only the part of a night shift that is after midnight moves to the day before. Shift times
+  // differ per plant, so this looks at the clock time too (C may start before midnight).
+  const t = row.time || '';
+  const afterMidnight = (row.shift === 'C' && t < '12:00') || (row.shift === 'B' && t < '05:00');
+  if (!afterMidnight || !row.date) return row.date;
   const [y, m, d] = row.date.split('-').map(Number);
   if (!y || !m || !d) return row.date;
   const dt = new Date(y, m - 1, d);

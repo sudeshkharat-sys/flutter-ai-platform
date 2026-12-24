@@ -425,7 +425,8 @@ def _load_hidden() -> set[tuple[str, str]]:
 
 def _is_hidden(hidden: set, device_safe: str, app_safe: str) -> bool:
     """Hidden on its own, or because the whole device is hidden ("*")."""
-    return (device_safe, app_safe) in hidden or (device_safe, "*") in hidden
+    return ((device_safe, app_safe) in hidden or (device_safe, "*") in hidden
+            or ("*", app_safe) in hidden)
 
 
 def _app_master_dir(app_name: str) -> Path:
@@ -891,6 +892,8 @@ async def download_master_excel(appName: str, device: str = "", _: None = Depend
         raise HTTPException(status_code=404, detail="No data received yet")
 
     hidden = _load_hidden()
+    if ("*", app_name_safe) in hidden:
+        raise HTTPException(status_code=404, detail="Not found")
     app_has_hidden_device = any(
         app == app_name_safe or (app == "*" and (DATA_DIR / dev / app_name_safe).exists())
         for dev, app in hidden
@@ -998,10 +1001,14 @@ async def download_filtered_excel(request: Request, _: None = Depends(_require_s
 # Read-only: nothing is written to the data folders.
 
 def _shift_day(row: dict) -> str:
-    """Shift C (00:00-07:00) belongs to the previous day's shift -- same
-    rule as the on-screen shiftGroupDate()."""
+    """The after-midnight part of a night shift belongs to the previous day -- same
+    rule as the on-screen shiftGroupDate(). Shift times differ per plant, so the
+    clock time is checked too: a C shift may start before midnight."""
     d = row.get("date") or ""
-    if row.get("shift") != "C" or not d:
+    t = str(row.get("time") or "")
+    shift = row.get("shift")
+    after_midnight = (shift == "C" and t < "12:00") or (shift == "B" and t < "05:00")
+    if not after_midnight or not d:
         return d
     try:
         return (datetime.strptime(d, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
@@ -2156,7 +2163,11 @@ function clearFilters() {
 // so it's counted against the previous day here without changing anything
 // that's actually displayed or stored.
 function shiftGroupDate(row) {
-  if (row.shift !== 'C' || !row.date) return row.date;
+  // Only the part of a night shift that is after midnight moves to the day before. Shift times
+  // differ per plant, so this looks at the clock time too (C may start before midnight).
+  const t = row.time || '';
+  const afterMidnight = (row.shift === 'C' && t < '12:00') || (row.shift === 'B' && t < '05:00');
+  if (!afterMidnight || !row.date) return row.date;
   const [y, m, d] = row.date.split('-').map(Number);
   if (!y || !m || !d) return row.date;
   const dt = new Date(y, m - 1, d);

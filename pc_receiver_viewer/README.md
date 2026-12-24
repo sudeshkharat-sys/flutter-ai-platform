@@ -224,7 +224,7 @@ python fetch_and_mail.py             # YESTERDAY -> mail (use this for the 8 AM 
 python fetch_and_mail.py --today     # today so far -> mail
 ```
 
-"Day" is the shift day: Shift C (00:00-07:00) counts with the day before, so
+"Day" is the shift day: the part of the night shift after midnight counts with the day before, so
 yesterday is complete by 07:00. To run it daily: Windows Task Scheduler -> new
 task -> daily 08:00 -> action `python`, arguments `fetch_and_mail.py`, "Start in" =
 the folder holding the scripts. Settings (including the passwords) are in
