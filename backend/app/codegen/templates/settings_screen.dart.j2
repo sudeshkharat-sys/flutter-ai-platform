@@ -36,9 +36,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _tapToStart = true;
   String _orientation = 'auto';
   bool _useGpu = false;
-{% if debug_filter %}
   bool _background = false;
-{% endif %}
   bool _debugDl = false;
   bool _unlocked = false;
   final TextEditingController _pw = TextEditingController();
@@ -70,10 +68,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final tts = await CameraPrefs.getTapToStart();
     final ori = await CameraPrefs.getInspectionOrientation();
     final gpu = (await SharedPreferences.getInstance()).getBool('use_gpu') ?? false;
-{% if debug_filter %}
     final background = (await SharedPreferences.getInstance()).getBool('bg_capture') ?? false;
     if (mounted) setState(() => _background = background);
-{% endif %}
     final vb = await ResultFeedback.getVibrate();
     final sd = await ResultFeedback.getSound();
     final tOk = await ResultFeedback.getCustomTone('ok');
@@ -393,11 +389,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 8),
-{% if debug_filter %}
           Card(
             child: SwitchListTile(
               secondary: const Icon(Icons.layers, color: _crimson),
-              title: const Text('All tasks in background (test)', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: const Text('All tasks in background', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: const Text('Take the photo and go to the next task at once. Reading and saving happen behind; all results are shown at the end. Off: only the tasks ticked in the builder.'),
               value: _background,
               activeColor: _crimson,
@@ -409,11 +404,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 8),
-{% endif %}
           Card(
             child: SwitchListTile(
               secondary: const Icon(Icons.speed, color: _crimson),
-              title: const Text('Use GPU for detection (test)', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: const Text('Use GPU for detection', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: const Text('Off (default). On can be faster, but some phones detect wrongly on the GPU: check the results on this phone first. Falls back to the CPU if the GPU fails.'),
               value: _useGpu,
               activeColor: _crimson,

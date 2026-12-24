@@ -58,9 +58,7 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-{% if debug_filter %}
         GpuRunner(flutterEngine.dartExecutor.binaryMessenger)
-{% endif %}
         // Result feedback for the live inspection: full-amplitude vibration and a loud tone
         // (alarm stream, so it does not depend on the media volume). Flutter's HapticFeedback is
         // a light tick on many phones (e.g. vivo X200) -- far too weak to feel in a bonnet.

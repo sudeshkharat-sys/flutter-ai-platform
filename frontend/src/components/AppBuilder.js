@@ -2211,10 +2211,10 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                           ))}
                         </select>
                         <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11, cursor: 'pointer' }}
-                          title="Debug APK only: take the photo, go to the next task, read and save behind">
+                          title="Take the photo, go to the next task, read and save behind">
                           <input type="checkbox" checked={!!config.runInBackground}
                             onChange={(e) => handleUpdateDefaultAI(idx, 'runInBackground', e.target.checked)} />
-                          Process in background (debug APK)
+                          Process in background
                         </label>
                         {taskReadsText(config) && (
                           <div style={{ fontSize: 10, color: C.muted, marginTop: 4 }}>
@@ -2484,10 +2484,10 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                                     : <>Light filter: <b>{ai.lightFilter || 'none'}</b> (change for the whole task)</>}
                                 </button>
                                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11, cursor: 'pointer' }}
-                                  title="Debug APK only: take the photo, go to the next task, read and save behind">
+                                  title="Take the photo, go to the next task, read and save behind">
                                   <input type="checkbox" checked={!!ai.runInBackground}
                                     onChange={(e) => handleUpdateRowAI(rowIndex, aiIdx, 'runInBackground', e.target.checked)} />
-                                  Process in background (debug APK)
+                                  Process in background
                                 </label>
                               </div>
                               <div style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

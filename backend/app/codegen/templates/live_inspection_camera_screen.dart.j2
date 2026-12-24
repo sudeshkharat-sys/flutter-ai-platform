@@ -14,9 +14,9 @@ import '../ml/detection_result.dart';
 import '../services/torch_session.dart';
 import '../services/camera_prefs.dart';
 import '../widgets/detection_overlay.dart';
-{% if debug_filter %}import 'filter_debug_screen.dart';
 import '../services/background_inspect.dart';
-import 'package:shared_preferences/shared_preferences.dart';{% endif %}
+import 'package:shared_preferences/shared_preferences.dart';
+{% if debug_filter %}import 'filter_debug_screen.dart';{% endif %}
 import 'package:flutter/foundation.dart' show compute;
 
 /// Live Scan (Beta) for multiclass/mandatory-class tasks -- mirrors the
@@ -409,12 +409,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
   @override
   void initState() {
     super.initState();
-{% if debug_filter %}
     SharedPreferences.getInstance().then((p) {
       if (mounted) setState(() => _background = p.getBool('bg_capture') ?? false);
     });
     _lagMeter.start(_addLog);
-{% endif %}
     CameraPrefs.getShowConfidence().then((v) { if (mounted) setState(() => _showConf = v); });
     CameraPrefs.getTapToStart().then((v) {
       _tapToStart = v;
@@ -796,13 +794,11 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     try {
       final task = widget.tasks[_currentIndex];
       _addLog("Loading Task: ${task['name']}");
-{% if debug_filter %}
       // Another light filter: the photos still in the line need the old one, so finish them first.
       // (Another model needs no wait: every model stays loaded.)
       if (_queue.pending > 0 && (task['light_filter'] ?? 'none').toString() != ModelManager.lightFilter) {
         await _queue.waitAll();
       }
-{% endif %}
       await _applySavedThreads();
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
       ModelManager.lightFilter = (task['light_filter'] ?? 'none').toString();
@@ -947,9 +943,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
 
   @override
   void dispose() {
-{% if debug_filter %}
     _lagMeter.stop();
-{% endif %}
     CameraPrefs.releaseOrientation();
     ScanLog.save();
     _watchActive = false;
@@ -1801,12 +1795,10 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
         }
       }
 
-{% if debug_filter %}
       if (_runsInBackground(_currentIndex) && mounted) {
         _queueCapture(bytes, orientedImage, blurCheck.orientedPngBytes, (live && !timedOut) ? tickDetections : null);
         return;
       }
-{% endif %}
       setState(() {
         _bestResult = null;
         _mandatoryClassResults = {};
@@ -1847,9 +1839,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
               : await ModelManager().predictBytes(bytes));
 
       _addLog("Timings (ms): ${ModelManager().lastImageTimings}${live && !timedOut ? ' (live frame, no new inference)' : ''}");
-{% if debug_filter %}
       _addLog('Detector now on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
-{% endif %}
       // Light filter: show and save the FILTERED picture (not the original), so what the model saw is what the user sees.
       final Uint8List? filteredJpg = orientedImage != null ? ModelManager.filteredJpgFor(orientedImage) : null;
       if (filteredJpg != null && mounted) setState(() => _capturedImageBytes = filteredJpg);
@@ -2142,8 +2132,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     _startWatching();
   }
 
-{% if debug_filter %}
-  // Debug APK test: read and save in the background (Settings switch).
+  // Read and save in the background (Settings switch).
   final BackgroundQueue _queue = BackgroundQueue();
   final LagMeter _lagMeter = LagMeter();
   bool _background = false; // Settings switch: every task
@@ -2232,7 +2221,6 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     await _queue.waitWithDialog(context, _addLog);
     if (mounted) Navigator.pop(context, _results);
   }
-{% endif %}
 
   void _onSaveAndContinue() {
     _results[_currentIndex] ??= {
@@ -2242,13 +2230,11 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       'detectionsJson': jsonEncode([]),
     };
 
-{% if debug_filter %}
     // Some task may still be in the line, or was: wait for it and show all the results together.
     if (_results.length == widget.tasks.length && _usesBackground) {
       _finishBackground();
       return;
     }
-{% endif %}
     if (_results.length == widget.tasks.length) {
       _addLog('All tasks done');
       Navigator.pop(context, _results);
@@ -2310,7 +2296,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                   children: [
                     IconButton(
                       icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: {% if debug_filter %}_leave{% else %}() => Navigator.pop(context, _results){% endif %},
+                      onPressed: _leave,
                     ),
                     Expanded(
                       child: Center(
@@ -2646,7 +2632,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                   children: [
                     IconButton(
                       icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: {% if debug_filter %}_leave{% else %}() => Navigator.pop(context, _results){% endif %},
+                      onPressed: _leave,
                     ),
                     const Expanded(
                       child: Center(
@@ -2710,7 +2696,7 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
                     const SizedBox(width: 16),
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: {% if debug_filter %}_leave{% else %}() => Navigator.pop(context, _results){% endif %},
+                        onPressed: _leave,
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.green, padding: const EdgeInsets.symmetric(vertical: 16)),
                         child: const Text('SUBMIT', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                       ),
@@ -2725,7 +2711,6 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
     );
   }
 
-{% if debug_filter %}
   @override
   Widget build(BuildContext context) => PopScope(
         canPop: !_usesBackground,
@@ -2736,10 +2721,6 @@ class _LiveInspectionCameraScreenState extends State<LiveInspectionCameraScreen>
       );
 
   Widget _buildScreen(BuildContext context) {
-{% else %}
-  @override
-  Widget build(BuildContext context) {
-{% endif %}
     if (_error != null) {
       return Scaffold(
         appBar: AppBar(

@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
 
-/// Debug APK test: talks to GpuRunner.kt, which owns the GPU on its own Android thread.
+/// Talks to GpuRunner.kt, which owns the GPU on its own Android thread.
 class NativeGpu {
   static const MethodChannel _channel = MethodChannel('{{ package_name }}/gpu');
 

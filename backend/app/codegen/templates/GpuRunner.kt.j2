@@ -10,7 +10,7 @@ import org.tensorflow.lite.gpu.GpuDelegate
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/// Debug APK test: runs the main detector on the GPU, on ONE thread of its own.
+/// Runs the main detector on the GPU, on ONE thread of its own.
 /// The GPU must be loaded and run on the same thread, and that thread must not be the screen's thread.
 class GpuRunner(messenger: BinaryMessenger) {
     private val gpuThread = HandlerThread("gpu-model").apply { start() }

@@ -257,7 +257,7 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
                 "tflite_path": paths.get("tflite", "assets/models/model_0.tflite"),
                 "labels_path": paths.get("labels", "assets/models/labels_0.txt"),
                 "vehicle_code": task.get("vehicleCode"),
-                # Debug APK: capture, move on, read and save behind.
+                # Capture, move on, read and save behind (ticked per task in the builder).
                 "run_in_background": bool(task.get("runInBackground")),
                 "reference_image": f"assets/reference_images/{ref_img}" if ref_img else None,
             })
@@ -717,11 +717,10 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         "lib/database/database.dart": "database.dart.j2",
         "lib/ml/detector.dart": "detector.dart.j2",
         "lib/ml/light_filters.dart": "light_filters.dart.j2",
-        **({"lib/screens/filter_debug_screen.dart": "filter_debug_screen.dart.j2",
-            "lib/services/background_inspect.dart": "background_inspect.dart.j2",
-            "lib/ml/native_gpu.dart": "native_gpu.dart.j2",
-            f"android/app/src/main/kotlin/{ctx['package_name'].replace('.', '/')}/GpuRunner.kt": "GpuRunner.kt.j2"}
-           if debug_filter else {}),
+        "lib/services/background_inspect.dart": "background_inspect.dart.j2",
+        "lib/ml/native_gpu.dart": "native_gpu.dart.j2",
+        f"android/app/src/main/kotlin/{ctx['package_name'].replace('.', '/')}/GpuRunner.kt": "GpuRunner.kt.j2",
+        **({"lib/screens/filter_debug_screen.dart": "filter_debug_screen.dart.j2"} if debug_filter else {}),
         "lib/ml/detection_result.dart": "detection_result.dart.j2",
         "lib/widgets/camera_view.dart": "camera_view.dart.j2",
         "lib/widgets/detection_overlay.dart": "detection_overlay.dart.j2",

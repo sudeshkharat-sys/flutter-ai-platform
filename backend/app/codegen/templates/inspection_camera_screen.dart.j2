@@ -14,8 +14,8 @@ import '../services/torch_session.dart';
 import '../services/camera_prefs.dart';
 import '../database/database.dart';
 import '../widgets/detection_overlay.dart';
-{% if debug_filter %}import 'filter_debug_screen.dart';
-import '../services/background_inspect.dart';{% endif %}
+import '../services/background_inspect.dart';
+{% if debug_filter %}import 'filter_debug_screen.dart';{% endif %}
 import 'package:flutter/foundation.dart' show compute;
 
 /// Result of [_decodeAndCheckBlur] -- only primitives/typed data cross the
@@ -221,12 +221,10 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
   @override
   void initState() {
     super.initState();
-{% if debug_filter %}
     SharedPreferences.getInstance().then((p) {
       if (mounted) setState(() => _background = p.getBool('bg_capture') ?? false);
     });
     _lagMeter.start(_addLog);
-{% endif %}
     CameraPrefs.getShowConfidence().then((v) { if (mounted) setState(() => _showConf = v); });
     _currentIndex = widget.initialIndex;
     WidgetsBinding.instance.addObserver(this);
@@ -329,13 +327,11 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
     try {
       final task = widget.tasks[_currentIndex];
       _addLog("Loading Task: ${task['name']}");
-{% if debug_filter %}
       // Another light filter: the photos still in the line need the old one, so finish them first.
       // (Another model needs no wait: every model stays loaded.)
       if (_queue.pending > 0 && (task['light_filter'] ?? 'none').toString() != ModelManager.lightFilter) {
         await _queue.waitAll();
       }
-{% endif %}
       _addLog("TFLite: ${task['tflite_path']}");
       ModelManager.cpuThreads = await CameraPrefs.getThreads();
       await ModelManager().loadModel(task['tflite_path'], task['labels_path']);
@@ -461,9 +457,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
 
   @override
   void dispose() {
-{% if debug_filter %}
     _lagMeter.stop();
-{% endif %}
     CameraPrefs.releaseOrientation();
     ScanLog.save();
     WidgetsBinding.instance.removeObserver(this);
@@ -646,12 +640,10 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       }
 
       if (!mounted) return;
-{% if debug_filter %}
       if (_runsInBackground(_currentIndex)) {
         _queueCapture(bytes, orientedImage, blurCheck.orientedPngBytes, null);
         return;
       }
-{% endif %}
       setState(() {
         _bestResult = null;
         _mandatoryClassResults = {};
@@ -713,9 +705,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
           ]);
 
       _addLog("Timings (ms): ${ModelManager().lastImageTimings}");
-{% if debug_filter %}
       _addLog('Detector now on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
-{% endif %}
       _addLog("Detections: ${allDetections.length}");
       for (final d in allDetections) {
         _addLog("  ${d.className} ${(d.confidence * 100).toStringAsFixed(1)}%");
@@ -984,8 +974,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
     });
   }
 
-{% if debug_filter %}
-  // Debug APK test: read and save in the background (Settings switch).
+  // Read and save in the background (Settings switch).
   final BackgroundQueue _queue = BackgroundQueue();
   final LagMeter _lagMeter = LagMeter();
   bool _background = false; // Settings switch: every task
@@ -1070,7 +1059,6 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
     await _queue.waitWithDialog(context, _addLog);
     if (mounted) Navigator.pop(context, _results);
   }
-{% endif %}
 
   void _onSaveAndContinue() {
     _results[_currentIndex] ??= {
@@ -1080,13 +1068,11 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       'detectionsJson': jsonEncode([]),
     };
 
-{% if debug_filter %}
     // Some task may still be in the line, or was: wait for it and show all the results together.
     if (_results.length == widget.tasks.length && _usesBackground) {
       _finishBackground();
       return;
     }
-{% endif %}
     if (_results.length == widget.tasks.length) {
       _addLog('All tasks done');
       Navigator.pop(context, _results);
@@ -1110,7 +1096,6 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
     _loadCurrentModel();
   }
 
-{% if debug_filter %}
   @override
   Widget build(BuildContext context) => PopScope(
         canPop: !_usesBackground,
@@ -1121,10 +1106,6 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       );
 
   Widget _buildScreen(BuildContext context) {
-{% else %}
-  @override
-  Widget build(BuildContext context) {
-{% endif %}
     if (_error != null) {
       return Scaffold(
         appBar: AppBar(
@@ -1198,7 +1179,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
                   children: [
                     IconButton(
                       icon: const Icon(Icons.arrow_back, color: Colors.white),
-                      onPressed: {% if debug_filter %}_leave{% else %}() => Navigator.pop(context, _results){% endif %},
+                      onPressed: _leave,
                     ),
                     Expanded(
                       child: Center(
@@ -2457,9 +2438,7 @@ class _InspectionCameraScreenState extends State<InspectionCameraScreen>
       }
 
       _addLog("Timings (ms): ${ModelManager().lastImageTimings}");
-{% if debug_filter %}
       _addLog('Detector now on: ${ModelManager().gpuActive ? "GPU" : "CPU"} ${ModelManager().gpuNote}');
-{% endif %}
       _addLog("Detections: ${allDetections.length}");
       for (final d in allDetections) {
         _addLog(
