@@ -19,6 +19,7 @@ import '../services/camera_prefs.dart';
 import '../services/sync_service.dart';
 import '../services/wifi_service.dart';
 import '../database/database.dart';
+import '../ml/detector.dart';
 
 class HomeScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -37,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Set<String> _liveTasks = {}; // tasks set to live video in Settings
   Map<int, dynamic> _taskResults = {}; // Index -> DetectionResult
   bool _loading = true;
+  String _prepareText = ''; // shown under the spinner while models are loaded
 
   // True from the moment Submit is tapped (and past the incomplete/confirm
   // dialogs) until this screen pops. Grays out the Submit button and shows
@@ -243,6 +245,9 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
 
+      await _prepareModels(filtered);
+      if (!mounted) return;
+
       setState(() {
         _tasks = filtered;
         _loading = false;
@@ -251,6 +256,37 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _loading = false);
       debugPrint("Load error: $e");
     }
+  }
+
+  /// With 'Use GPU' on: load every task's model now, one by one, so no task has to wait for its
+  /// model when it opens. A model that is already loaded is skipped quickly.
+  Future<void> _prepareModels(List<dynamic> tasks) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool(ModelManager.gpuPrefKey) ?? false)) return;
+
+    final Map<String, String> models = {}; // model path -> labels path
+    for (final t in tasks) {
+      models[t['tflite_path']] = t['labels_path'];
+    }
+
+    ModelManager.cpuThreads = await CameraPrefs.getThreads();
+    final Stopwatch total = Stopwatch()..start();
+    int number = 0;
+    for (final entry in models.entries) {
+      if (!mounted) return;
+      number++;
+      setState(() => _prepareText = 'Preparing model $number of ${models.length}...');
+      // let the text be drawn before the loading starts
+      await Future.delayed(const Duration(milliseconds: 100));
+      final Stopwatch one = Stopwatch()..start();
+      try {
+        await ModelManager().loadModel(entry.key, entry.value);
+      } catch (e) {
+        debugPrint('Prepare failed for ${entry.key}: $e');
+      }
+      debugPrint('Prepared ${entry.key} in ${one.elapsedMilliseconds} ms, GPU: ${ModelManager().gpuActive} ${ModelManager().gpuNote}');
+    }
+    debugPrint('All ${models.length} models prepared in ${total.elapsedMilliseconds} ms');
   }
 
   /// The country check as a task record: what was decided, what was read, and the photo.
@@ -712,7 +748,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   IconButton(
                     icon: const Icon(Icons.videocam_outlined, color: Colors.white),
                     tooltip: 'Live Scan (Beta)',
-                    onPressed: () async {
+                    onPressed: _loading ? null : () async {
                       final result = await Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -785,7 +821,18 @@ class _HomeScreenState extends State<HomeScreen> {
           // Task List
           Expanded(
             child: _loading 
-              ? const Center(child: CircularProgressIndicator(color: Color(0xFFDC143C)))
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(color: Color(0xFFDC143C)),
+                      if (_prepareText.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(_prepareText, style: const TextStyle(color: Colors.black87, fontSize: 14)),
+                      ],
+                    ],
+                  ),
+                )
               : ListView.builder(
                   padding: const EdgeInsets.all(16),
                   itemCount: _tasks.length,

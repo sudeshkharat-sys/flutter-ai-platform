@@ -12,7 +12,7 @@ import java.nio.ByteOrder
 
 /// Runs the main detector on the GPU, on ONE thread of its own.
 /// The GPU must be loaded and run on the same thread, and that thread must not be the screen's thread.
-class GpuRunner(messenger: BinaryMessenger) {
+class GpuRunner(messenger: BinaryMessenger, private val cacheDir: String) {
     private val gpuThread = HandlerThread("gpu-model").apply { start() }
     private val gpuHandler = Handler(gpuThread.looper)
     private val screenHandler = Handler(Looper.getMainLooper())
@@ -46,6 +46,9 @@ class GpuRunner(messenger: BinaryMessenger) {
         buffer.rewind()
         val options = GpuDelegate.Options()
         options.setPrecisionLossAllowed(false) // same accuracy setting as before
+        // Save the GPU preparation on the phone, so the next app start loads faster.
+        // The name changes when the model changes.
+        options.setSerializationParams(cacheDir, "model_${model.size}_${model.contentHashCode()}")
         val gpu = GpuDelegate(options)
         try {
             models[key] = Interpreter(buffer, Interpreter.Options().addDelegate(gpu))
@@ -54,6 +57,13 @@ class GpuRunner(messenger: BinaryMessenger) {
             throw e
         }
         delegates.add(gpu)
+        // The first run on the GPU is the slowest one: do it now with an empty picture.
+        try {
+            run(key, ByteArray(models[key]!!.getInputTensor(0).numBytes()))
+        } catch (e: Throwable) {
+            models.remove(key)?.close()
+            throw e
+        }
         return null
     }
 
