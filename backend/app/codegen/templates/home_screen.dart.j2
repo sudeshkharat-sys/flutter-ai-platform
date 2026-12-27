@@ -12,6 +12,7 @@ import 'inspection_camera_screen.dart';
 import 'live_inspection_camera_screen.dart';
 import 'history_screen.dart';
 import 'country_check_screen.dart';
+import 'manual_check_screen.dart';
 import 'printer_discovery_screen.dart';
 import 'sync_screen.dart';
 import '../services/print_service.dart';
@@ -106,7 +107,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  bool _isLive(int i) => _liveTasks.contains(_tasks[i]['name']);
+  bool _isManual(int i) => _tasks[i]['manual'] == true;
+  bool _isLive(int i) => !_isManual(i) && _liveTasks.contains(_tasks[i]['name']);
 
   /// Runs tasks from [start] (or only [start] on a retake). Each run of consecutive tasks with the
   /// same mode (live / photo, from Settings) goes to its own screen; stops if the inspector backs out.
@@ -115,9 +117,22 @@ class _HomeScreenState extends State<HomeScreen> {
     int i = start;
     final int end = single ? start + 1 : _tasks.length;
     while (i < end && mounted) {
+      // Manual Check task: no model, its own small screen.
+      if (_isManual(i)) {
+        final manualResult = await Navigator.push<Map<String, dynamic>>(
+          context,
+          MaterialPageRoute(builder: (_) => ManualCheckScreen(
+              vin: widget.vin ?? "MANUAL_SCAN", task: Map<String, dynamic>.from(_tasks[i] as Map))),
+        );
+        if (!mounted || manualResult == null) return;
+        setState(() => _taskResults[i] = manualResult);
+        i++;
+        await Future.delayed(const Duration(milliseconds: 600));
+        continue;
+      }
       final bool live = _isLive(i);
       int j = i + 1;
-      while (j < end && _isLive(j) == live) { j++; }
+      while (j < end && !_isManual(j) && _isLive(j) == live) { j++; }
       final seg = _tasks.sublist(i, j);
       final result = await Navigator.push(
         context,
@@ -266,6 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final Map<String, String> models = {}; // model path -> labels path
     for (final t in tasks) {
+      if (t['manual'] == true) continue;
       models[t['tflite_path']] = t['labels_path'];
     }
 
@@ -745,7 +761,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   const Spacer(),
-                  IconButton(
+                  if (!_tasks.any((t) => t['manual'] == true)) IconButton(
                     icon: const Icon(Icons.videocam_outlined, color: Colors.white),
                     tooltip: 'Live Scan (Beta)',
                     onPressed: _loading ? null : () async {

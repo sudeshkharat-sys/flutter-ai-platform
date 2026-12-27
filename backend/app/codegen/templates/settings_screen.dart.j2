@@ -88,6 +88,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final names = <String>[];
       if (manifest is List) {
         for (final t in manifest) {
+          if (t is Map && t['manual'] == true) continue; // no camera mode to choose
           final n = t is Map ? t['name'] : null;
           if (n is String && !names.contains(n)) names.add(n);
         }

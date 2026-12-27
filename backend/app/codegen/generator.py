@@ -178,6 +178,19 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
                         }}
                 models_manifest.append(_entry)
                 continue
+            # Manual Check task: no AI model, the app shows the preview image with OK / NOT OK.
+            if task.get("manual"):
+                _ref = task.get("referenceImage")
+                models_manifest.append({
+                    "name": task.get("taskName") or "Manual Check",
+                    "manual": True,
+                    "classes": [],
+                    "mandatoryClasses": [],
+                    "ignoredClasses": [],
+                    "vehicle_code": task.get("vehicleCode"),
+                    "reference_image": f"assets/reference_images/{_ref}" if _ref else None,
+                })
+                continue
             mid = task.get("modelId")
             paths = model_id_to_paths.get(mid, {})
             if not paths:
@@ -704,6 +717,7 @@ def generate_flutter_project(app_project, model_asset=None, all_model_assets=Non
         "lib/screens/live_inspection_camera_screen.dart": "live_inspection_camera_screen.dart.j2",
         "lib/screens/history_screen.dart": "history_screen.dart.j2",
         "lib/screens/country_check_screen.dart": "country_check_screen.dart.j2",
+        "lib/screens/manual_check_screen.dart": "manual_check_screen.dart.j2",
         "lib/ml/sticker_text_reader.dart": "sticker_text_reader.dart.j2",
         "lib/screens/printer_discovery_screen.dart": "printer_discovery_screen.dart.j2",
         "lib/screens/sync_screen.dart": "sync_screen.dart.j2",

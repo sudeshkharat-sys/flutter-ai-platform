@@ -39,7 +39,7 @@ class _ComponentConfigScreenState extends State<ComponentConfigScreen> {
       final String response = await rootBundle.loadString('assets/models_manifest.json');
       final data = await json.decode(response);
       setState(() {
-        _modelsManifest = data;
+        _modelsManifest = data.where((t) => t['manual'] != true).toList();
         if (_modelsManifest.isNotEmpty) {
           _selectedModel = _modelsManifest.first;
           // Pre-select first class by default

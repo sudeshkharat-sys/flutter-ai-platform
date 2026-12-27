@@ -1,0 +1,221 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import '../services/camera_prefs.dart';
+
+/// A task with no AI model. It shows the preview image with two buttons:
+/// OK     - the preview image is saved as the inspection image (marked as a reference image).
+/// NOT OK - the camera opens; the photo is saved as the inspection image and as negative data.
+/// Pops the task result (same keys as a model task), or null if the user goes back.
+class ManualCheckScreen extends StatefulWidget {
+  final String vin;
+  final Map<String, dynamic> task;
+  const ManualCheckScreen({super.key, required this.vin, required this.task});
+
+  @override
+  State<ManualCheckScreen> createState() => _ManualCheckScreenState();
+}
+
+/// Makes the pictures to save. Runs in the background so the screen does not freeze.
+/// 'mark' is written on top of the picture.
+Map<String, Uint8List> _makePictures(Map<String, dynamic> args) {
+  final Uint8List bytes = args['bytes'] as Uint8List;
+  final String mark = args['mark'] as String;
+  final img.Image decoded = img.bakeOrientation(img.decodeImage(bytes)!);
+  if (mark.isNotEmpty) {
+    // draw the words on a small strip, then make the strip as wide as the picture
+    final img.Image strip = img.Image(width: mark.length * 13 + 20, height: 34);
+    img.fill(strip, color: img.ColorRgb8(0, 0, 0));
+    img.drawString(strip, mark, font: img.arial24, x: 10, y: 4, color: img.ColorRgb8(255, 255, 0));
+    img.compositeImage(decoded, img.copyResize(strip, width: decoded.width), dstX: 0, dstY: 0);
+  }
+  return {
+    'full': img.encodeJpg(decoded, quality: 85),
+    'thumb': img.encodeJpg(img.copyResize(decoded, width: 480), quality: 15),
+  };
+}
+
+class _ManualCheckScreenState extends State<ManualCheckScreen> {
+  CameraController? _ctrl;
+  bool _cameraOpen = false; // true after NOT OK
+  bool _busy = false;
+  String? _error;
+
+  String get _taskName => widget.task['name'].toString();
+
+  Future<void> _openCamera() async {
+    setState(() { _cameraOpen = true; _error = null; });
+    try {
+      await CameraGate.waitReleased();
+      final cams = await availableCameras();
+      final back = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.back, orElse: () => cams.first);
+      final c = CameraController(back, ResolutionPreset.high, enableAudio: false);
+      await c.initialize();
+      try { await c.setFocusMode(FocusMode.auto); } catch (_) {}
+      if (!mounted) { await c.dispose(); return; }
+      setState(() => _ctrl = c);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Camera error: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    final ctrl = _ctrl;
+    // Release through the gate so the next camera screen waits for this one.
+    CameraGate.release(() async { try { await ctrl?.dispose(); } catch (_) {} });
+    super.dispose();
+  }
+
+  Future<void> _pressOk() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final ByteData data = await rootBundle.load(widget.task['reference_image'].toString());
+      await _save(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), true);
+    } catch (e) {
+      _showError('Could not save: $e');
+    }
+  }
+
+  Future<void> _takePhoto() async {
+    final c = _ctrl;
+    if (c == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final XFile f = await c.takePicture();
+      await _save(await f.readAsBytes(), false);
+    } catch (e) {
+      _showError('Could not save the photo: $e');
+    }
+  }
+
+  void _showError(String text) {
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Colors.red));
+  }
+
+  Future<void> _save(Uint8List bytes, bool ok) async {
+    final Map<String, Uint8List> pictures = await compute(_makePictures, <String, dynamic>{
+      'bytes': bytes,
+      'mark': ok ? 'MANUAL OK - REFERENCE IMAGE' : '',
+    });
+
+    final PermissionStatus status = await Permission.photos.request();
+    if (!status.isGranted) await Permission.storage.request();
+
+    String safe(String text) => text.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    const String baseDir = '/storage/emulated/0/Pictures';
+    const String appName = '{{ app_name }}';
+    final String vin = safe(widget.vin);
+    final String task = safe(_taskName);
+    final now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final String stamp = '${now.year}-${two(now.month)}-${two(now.day)}_${two(now.hour)}-${two(now.minute)}-${two(now.second)}';
+    final String fileName = '${task}_${ok ? 'OK' : 'NOT_OK'}_$stamp.jpg';
+
+    final imgDir = Directory('$baseDir/MAI/${safe(appName)}/Inspections/$vin/$task');
+    await imgDir.create(recursive: true);
+    final String imagePath = '${imgDir.path}/$fileName';
+    await File(imagePath).writeAsBytes(pictures['full']!, flush: true);
+
+    final appDir = await getApplicationSupportDirectory();
+    final backupDir = Directory('${appDir.path}/inspection_backups/$vin/$task');
+    await backupDir.create(recursive: true);
+    final String backupPath = '${backupDir.path}/$fileName';
+    await File(backupPath).writeAsBytes(pictures['thumb']!, flush: true);
+
+    String? negativePath;
+    if (!ok) {
+      final negDir = Directory('${await CameraPrefs.negativeRoot(baseDir)}/MAI/${safe(appName)}/NegativeDataset/$vin/$task');
+      await negDir.create(recursive: true);
+      negativePath = '${negDir.path}/NOT_OK_$stamp.jpg';
+      await File(negativePath).writeAsBytes(pictures['full']!, flush: true);
+    }
+
+    if (!mounted) return;
+    Navigator.pop(context, <String, dynamic>{
+      'className': ok ? 'Manual OK - reference image' : 'NOT OK',
+      'success': ok,
+      'imagePath': imagePath,
+      'backupImagePath': backupPath,
+      'negativeImagePath': negativePath,
+      'detectionsJson': '[]',
+    });
+  }
+
+  Widget _button(String text, Color color, VoidCallback? onPressed) {
+    return SizedBox(
+      height: 60,
+      child: ElevatedButton(
+        onPressed: onPressed,
+        style: ElevatedButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
+        child: Text(text, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
+  Widget _preview() {
+    final String? ref = widget.task['reference_image'] as String?;
+    if (ref == null) {
+      return const Center(child: Text('No preview image for this task', style: TextStyle(color: Colors.white)));
+    }
+    return InteractiveViewer(child: Center(child: Image.asset(ref, fit: BoxFit.contain)));
+  }
+
+  Widget _camera() {
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
+        const SizedBox(height: 12),
+        OutlinedButton(onPressed: _openCamera, child: const Text('RETRY CAMERA')),
+      ]));
+    }
+    final c = _ctrl;
+    if (c == null || !c.value.isInitialized) return const Center(child: CircularProgressIndicator());
+    return ClipRect(child: Center(child: CameraPreview(c)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasImage = widget.task['reference_image'] != null;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(title: Text(_taskName), backgroundColor: Colors.black, foregroundColor: Colors.white),
+      body: SafeArea(
+        child: Column(children: [
+          Expanded(child: _cameraOpen ? _camera() : _preview()),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: _busy
+                ? const SizedBox(height: 60, child: Center(child: CircularProgressIndicator()))
+                : _cameraOpen
+                    ? Row(children: [
+                        Expanded(child: _button('BACK', Colors.grey, () => setState(() => _cameraOpen = false))),
+                        const SizedBox(width: 12),
+                        Expanded(flex: 2, child: _button('TAKE PHOTO', Colors.red, _takePhoto)),
+                      ])
+                    : Row(children: [
+                        Expanded(child: _button('OK', Colors.green, hasImage ? _pressOk : null)),
+                        const SizedBox(width: 12),
+                        Expanded(child: _button('NOT OK', Colors.red, () {
+                          if (_ctrl == null) {
+                            _openCamera();
+                          } else {
+                            setState(() => _cameraOpen = true);
+                          }
+                        })),
+                      ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}

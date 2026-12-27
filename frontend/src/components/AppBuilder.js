@@ -193,6 +193,9 @@ const taskReadsText = (t) =>
   (t.mandatoryClasses || []).some(c => (t.classOcrConfig || {})[c] && t.classOcrConfig[c].ocrEnabled);
 
 const taskSig = (t) => `${t.modelId}|${t.instruction || ''}|${t.lightFilter || 'none'}|${[...(t.mandatoryClasses || [])].sort().join(',')}|${[...(t.ignoredClasses || [])].sort().join(',')}|${t.class || ''}`;
+// A task with no AI model: the app shows the preview image and the user presses OK or NOT OK.
+const MANUAL = '__manual__';
+const MANUAL_OPTION = { value: MANUAL, label: 'Manual Check (no AI)' };
 let _uidSeq = 0;
 const newUid = () => `t${Date.now().toString(36)}${(_uidSeq++).toString(36)}`;
 
@@ -968,7 +971,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
           if (t.decision) { decisionByCode[code] = { ...t.decision }; return acc; }
           if (!acc[code]) acc[code] = [];
           acc[code].push({
-            modelId: t.modelId,
+            modelId: t.manual ? MANUAL : t.modelId,
             class: t.classes?.[0] || '',
             mandatoryClasses: t.mandatoryClasses || [],
             ignoredClasses: t.ignoredClasses || [],
@@ -1256,7 +1259,7 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
   };
 
   const handleEnterReview = (assign) => {
-    const validAI = defaultAIConfigs.filter(c => c.modelId && (detectionMethod === 'multiclass' ? (c.mandatoryClasses?.length > 0 || c.ignoredClasses?.length > 0) : c.class));
+    const validAI = defaultAIConfigs.filter(c => c.modelId === MANUAL || (c.modelId && (detectionMethod === 'multiclass' ? (c.mandatoryClasses?.length > 0 || c.ignoredClasses?.length > 0) : c.class)));
     const existingByCode = reviewData.reduce((acc, row) => {
       acc[row.model_code] = row.selectedAIModels;
       return acc;
@@ -1489,7 +1492,20 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
       }
       row.selectedAIModels.forEach(ai => {
         const model = models.find(m => m.id === ai.modelId);
-        if (model) {
+        if (ai.modelId === MANUAL) {
+          finalTasks.push({
+            modelId: null,
+            manual: true,
+            taskName: ai.instruction || `${row.model_code} - Manual Check`,
+            modelName: 'Manual Check',
+            classes: [],
+            mandatoryClasses: [],
+            ignoredClasses: [],
+            vehicleCode: row.model_code,
+            instruction: ai.instruction,
+            referenceImage: ai.referenceImage || null,
+          });
+        } else if (model) {
           const isMulti = detectionMethod === 'multiclass';
           finalTasks.push({
             modelId: ai.modelId,
@@ -1513,8 +1529,14 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
       });
     });
 
-    if (finalTasks.length === 0) {
+    if (!finalTasks.some(t => t.modelId)) {
       alert('Please configure at least one AI model for your selections.');
+      return;
+    }
+
+    const noImage = finalTasks.find(t => t.manual && !t.referenceImage);
+    if (noImage) {
+      alert(`Please upload a preview image for the Manual Check task "${noImage.taskName}".`);
       return;
     }
 
@@ -2022,11 +2044,13 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                         <div>
                           <label style={labelStyle}>AI Model</label>
                           <SearchableSelect value={config.modelId} placeholder="Select AI Model..."
-                            options={models.filter(m => m.model_kind !== 'classifier').map(m => ({ value: m.id, label: m.vision_project_name }))}
+                            options={[MANUAL_OPTION, ...models.filter(m => m.model_kind !== 'classifier').map(m => ({ value: m.id, label: m.vision_project_name }))]}
                             onChange={(v) => handleUpdateDefaultAI(idx, 'modelId', v)} />
                         </div>
                         <div>
-                          {detectionMethod !== 'multiclass' ? (
+                          {config.modelId === MANUAL ? (
+                            <span style={{ fontSize: 11, color: C.muted }}>No AI: the user presses OK or NOT OK. Upload a preview image.</span>
+                          ) : detectionMethod !== 'multiclass' ? (
                             <>
                               <label style={labelStyle}>Detection Class</label>
                               <select style={inputStyle} value={config.class} onChange={(e) => handleUpdateDefaultAI(idx, 'class', e.target.value)} disabled={!config.modelId}>
@@ -2308,11 +2332,13 @@ function ProfileModal({ onClose, existingApp, startAtReview = false }) {
                             <div key={aiIdx} style={{ display: 'grid', gridTemplateColumns: '180px 320px 1fr 80px 90px 50px', borderBottom: aiIdx === row.selectedAIModels.length - 1 ? 'none' : `1px solid ${C.border}` }}>
                               <div style={{ padding: '12px 16px' }}>
                                 <SearchableSelect style={miniSelectStyle} value={ai.modelId} placeholder="Select Model..."
-                                  options={models.filter(m => m.model_kind !== 'classifier').map(m => ({ value: m.id, label: m.vision_project_name }))}
+                                  options={[MANUAL_OPTION, ...models.filter(m => m.model_kind !== 'classifier').map(m => ({ value: m.id, label: m.vision_project_name }))]}
                                   onChange={(v) => handleUpdateRowAI(rowIndex, aiIdx, 'modelId', v)} />
                               </div>
                               <div style={{ padding: '12px 16px' }}>
-                                {detectionMethod !== 'multiclass' ? (
+                                {ai.modelId === MANUAL ? (
+                                  <span style={{ fontSize: 11, color: C.muted }}>No AI: the user presses OK or NOT OK. Upload a preview image.</span>
+                                ) : detectionMethod !== 'multiclass' ? (
                                   <select
                                     style={{ ...miniSelectStyle, width: '100%' }}
                                     value={ai.class}

@@ -61,6 +61,9 @@ def build_pack(app, model_assets, master_rows, engine_rows):
     tasks = []
     for t in tasks_in:
         tname = t.get("taskName") or t.get("modelName") or "task"
+        if t.get("manual"):
+            warnings.append(f"task '{tname}': Manual Check has no model -- skipped")
+            continue
         mid = t.get("modelId")
         if mid not in files:
             warnings.append(f"task '{tname}': its model has no .pt file on the server -- skipped")
